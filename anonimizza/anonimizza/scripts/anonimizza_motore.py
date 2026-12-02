@@ -147,7 +147,7 @@ PROV = r"(?:\s*\(\s*[A-Z]{2}\s*\))?"
 MESI = "gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre"
 MESI_BREVI = r"gen|feb|mar|apr|mag|giu|lug|ago|set|sett|ott|nov|dic"
 DATA = (rf"(?:\d{{1,2}}\s*[./-]\s*\d{{1,2}}\s*[./-]\s*\d{{2,4}}|\d{{1,2}}\s*[°º]?\s+(?i:{MESI})\s+\d{{4}}|"
-        rf"(?:19|20)\d\d-[01]\d-[0-3]\d|\d{{1,2}}\s+(?i:{MESI_BREVI})\.?\s+\d{{2,4}})")
+        rf"(?:19|20)\d\d[-/.][01]?\d[-/.][0-3]?\d(?![\d/])|\d{{1,2}}\s+(?i:{MESI_BREVI})\.?\s+\d{{2,4}})")
 TOKV = rf"(?:{COMW}|[A-Z]\.|\d+[°ª]?|{PART}|d[aei]gli|dell[aeo]|delle|alla|alle|agli|ai|e|San|Santa|Santo|S\.|Sant['’])"
 NOMEP_TOK = rf"(?:{UPW}|{CAPW})"
 PARTN = r"(?:De|Di|Da|Del|Della|Dello|Dal|Lo|La|Li|Le|Van|Von|Mac|DE|DI|DA|DEL|DELLA|LO|LA|LI)"
@@ -197,9 +197,11 @@ RILEVATORI = [
                    r"l\.?|gip|gup|dib\.?)?|rgnr|rge|v\.\s?g\.|vg|r\.?\s?f\.?)(?![\w]))"), [(1, "[numero R.G.]")], None),
     ("data_nascita", _c(rf"(?i:nat[oa]|nati|nate)(?:\s+(?i:a|in)\s+{COMUNE}{PROV})?\s*,?\s*"
                         rf"(?i:il|in\s+data|in\s+data\s+del|l['’])\s*({DATA})"), [(1, "[data]")], None),
+    ("data_nascita_n", _c(r"(?<!\w)(?:n\.|n\.\s?il)\s*([0-3]?\d/[01]?\d/(?:19|20)?\d\d)(?![\d/])"),
+     [(1, "[data]")], "data_valida"),
     ("data_nascita2", _c(rf"(?i:data\s+di\s+nascita|nascita)\s*[:\-–]?\s*({DATA})"), [(1, "[data]")], None),
     ("indirizzo", _c(rf"(?<!\w)(?i:{VIA_PREF})\.?\s+{TOKV}(?:[\s,]+{TOKV}){{0,6}}?[\s,]+"
-                     rf"(?:(?i:n\.|nr\.|n°|num\.|civ\.|civico)\s*)?(?:\d{{1,4}}(?!\d)(?:\s?[A-Za-z](?![\w.]))?|(?i:snc|s\.n\.c\.|s\.n\.)(?!\w))"
+                     rf"(?:(?i:n\.|nr\.|n°|num\.|civ\.|civico)\s*)?(?:\d{{1,4}}(?!\d)(?:\s?[A-Za-z](?![\w.]))?|(?i:snc|s\.n\.c\.|s\.n\.)(?!\w)|(?i:km)\s*\d{{1,4}}(?:[.,]\d{{1,3}})?(?!\d))"
                      rf"(?:\s+(?i:n\.|nr\.|km)\s*\d{{1,4}}(?!\d))?"
                      rf"(?:\s*/\s*[A-Za-z0-9]{{1,3}}(?!\w))?"), [(0, "[indirizzo]")], None),
     ("cap_comune", _c(rf"(?<![\w.,])(\d{{5}})(?![\w.,])\s*[-–]?\s*({COMUNE}{PROV})"),
@@ -251,7 +253,8 @@ RIFERIMENTI = [
     _rif(r"(?:ns\.|vs\.|s\.|nostro|vostro|nostra|vostra)\s*rif(?:\.|erimento)|rif\.(?!\s*prot)|riferimento\s+n\.",
          "riferimento", False),
     _rif(r"r\.?\s?g\.?\s?n\.?\s?r\.?|rgnr", "numero R.G.N.R.", False),
-    _rif(r"n\.\s?r\.\s?g\.|r\.\s?g\.\s?(?:[a-z]\.\s?){0,3}(?:lav\.|aff\.\s?cont\.)?(?:\s?n\.)?|rg(?:n|e|l|ac)?\.?|"
+    _rif(r"n\.\s?r\.\s?g\.|r\.\s?g\.\s?(?:[a-z]\.\s?){0,3}(?:lav\.|aff\.\s?cont\.|dib\.|trib\.|gip\.?|gup\.?|app\.)?"
+         r"(?:\s?n\.)?|rg(?:n|e|l|ac)?\.?|v\.\s?g\.(?:\s*n\.)?|"
          r"ruolo\s+generale", "numero R.G.", False),
     _rif(r"(?:sentenza|sent\.|ordinanza|ord\.|provvedimento|provv\.|d\.\s?i\.|decreto(?!\s+(?:legislativo|legge|-legge|"
          r"ministeriale|presidenziale|interministeriale|dirigenziale|del\s+presidente))(?:\s+ingiuntivo)?)",
@@ -366,6 +369,33 @@ def campi_etichettati(testi):
                 out[v] = _segnaposto_etichetta(m)
     return out   # prima di P.IVA e telefono: a parità di testo vince il riferimento
 
+
+def colonne_etichettate(files):
+    """Tabelle Word con intestazione di colonna («Nato il», «Residenza»…): le celle sotto sono dati.
+    Restituisce {testo della cella: segnaposto}."""
+    out = {}
+    for n in files:
+        if not (n.startswith("word/") and n.endswith(".xml")):
+            continue
+        x = files[n].decode("utf-8", "replace")
+        for tbl in re.findall(r"<w:tbl\b.*?</w:tbl>", x, flags=re.S):
+            righe = re.findall(r"<w:tr\b.*?</w:tr>", tbl, flags=re.S)
+            celle = [[html.unescape("".join(re.findall(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>", c))).strip()
+                      for c in re.findall(r"<w:tc\b.*?</w:tc>", r, flags=re.S)] for r in righe]
+            if len(celle) < 2:
+                continue
+            segn = []
+            for c in celle[0]:
+                m = re.fullmatch(r"(?:" + _ETICHETTA + r")\s*(?:n\.|n°)?\s*:?", c, flags=re.I)
+                segn.append(_segnaposto_etichetta(m) if m else None)
+            if not any(segn):
+                continue
+            for r in celle[1:]:
+                for k, v in enumerate(r):
+                    if k < len(segn) and segn[k] and 0 < len(v) <= 80 and not v.startswith("["):
+                        out[v] = "[indirizzo]" if segn[k] == "[comune]" and re.search(r"\d", v) else segn[k]
+    return out
+
 # prima di un numero di sentenza: se c'è un'autorità, è giurisprudenza o prassi pubblica e resta
 GIUR = re.compile(r"(?i)(?<!\w)(?:cass\.?|cassazione|corte|cons\.\s*st\.?|consiglio\s+di\s+stato|c\.\s?cost\.?|"
                   r"t\.?a\.?r\.?|trib\.|app\.|sez\.|s\.\s?u\.|ss\.\s?uu\.|cgue|cedu|garante|gpdp|agcm|agcom|anac|"
@@ -478,6 +508,11 @@ def _valida(tipo, m, testo):
         v1 = m.group(1)
         lettere, cifre = sum(c.isalpha() for c in v1), sum(c.isdigit() for c in v1)
         return m.span(1) if lettere >= 6 and cifre >= 3 else None
+    if tipo == "data_valida":
+        g_, m_, _a = m.group(1).split("/")
+        if re.search(r"(?i)\b(?:cass|sent|ord|decr|provv|delib|circ|reg|ris)\.?[^.;]{0,15}$", testo[max(0, s - 25):s]):
+            return None   # «Cass. n. 12/3/2020»: numero di provvedimento, non «nato il»
+        return m.span(1) if 1 <= int(g_) <= 31 and 1 <= int(m_) <= 12 else None
     if tipo == "luhn_nudo":
         v = m.group(1)
         tot = sum(int(c) if i % 2 == 0 else (int(c) * 2 - 9 if int(c) > 4 else int(c) * 2)
@@ -520,7 +555,10 @@ def tabelle_md(testo):
     i = 0
     while i + 1 < len(righe):
         r0, r1 = righe[i][1], righe[i + 1][1]
-        if r0.lstrip().startswith("|") and re.fullmatch(r"\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?)?\s*\|?\s*", r1):
+        sep = re.fullmatch(r"\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?)?\s*\|?\s*", r1) or (
+            # nel testo dei paragrafi la riga «|---|» arriva già svuotata: basta che dopo segua un'altra riga di tabella
+            not r1.strip() and i + 2 < len(righe) and righe[i + 2][1].lstrip().startswith("|"))
+        if r0.lstrip().startswith("|") and sep:
             intest = [c.strip() for c in r0.strip().strip("|").split("|")]
             segn = []
             for c in intest:
@@ -545,9 +583,31 @@ def tabelle_md(testo):
     return out
 
 
+CELLA_DOCLING = re.compile(r"^- Cella riga/colonna a base 0 \[(\d+),(\d+)\] → \[\d+,\d+\), fine esclusa:[ \t]?(.*)$", re.M)
+
+
+def celle_docling(testo):
+    """Tabelle nei .pagine.md di Docling, una cella per riga con le coordinate: le celle sotto un'intestazione
+    di colonna («Nato il», «Residenza»…) sono dati. Restituisce [(start, end, segnaposto, originale)]."""
+    out, intest = [], {}
+    for m in CELLA_DOCLING.finditer(testo):
+        r, c, v = int(m.group(1)), int(m.group(2)), m.group(3).strip()
+        if r == 0:
+            if c == 0:
+                intest = {}
+            e = re.fullmatch(r"(?:" + _ETICHETTA + r")\s*(?:n\.|n°)?\s*:?", v, flags=re.I)
+            if e:
+                intest[c] = _segnaposto_etichetta(e)
+        elif c in intest and v and not v.startswith("[") and len(v) <= 80:
+            seg = "[indirizzo]" if intest[c] == "[comune]" and re.search(r"\d", v) else intest[c]
+            a = m.start(3) + m.group(3).index(v)
+            out.append((a, a + len(v), seg, v))
+    return out
+
+
 def rileva(testo):
     """Trova i dati da sostituire con segnaposto. Restituisce [(start, end, segnaposto, originale)]."""
-    trovati = list(tabelle_md(testo))
+    trovati = list(tabelle_md(testo)) + celle_docling(testo)
     for m in CAMPO_RIGA.finditer(testo):
         v = m.group(m.lastindex)
         if v and v.strip() and not v.strip().startswith("["):
@@ -577,6 +637,13 @@ def rileva(testo):
                     e -= 1
                 if any(s < pe and e > ps for ps, pe in segnaposti):
                     continue
+                if seg == "[comune]" and "\n" in testo[s:e]:
+                    # «Palermo\n COSTA»: nelle celle estratte da Docling un comune non continua alla riga dopo
+                    e = s + testo[s:e].index("\n")
+                    while e > s and testo[e - 1].isspace():
+                        e -= 1
+                    if e == s:
+                        continue
                 trovati.append((s, e, seg, testo[s:e]))
     for s, e, seg, o in codici_irregolari(testo):
         if not any(s < pe and e > ps for ps, pe in segnaposti):
@@ -654,7 +721,8 @@ def codici_irregolari(testo):
                             testo[max(0, g[k] - 30):g[k]]))):
                         preso = (L, "[codice fiscale]")
                         break
-                    if L >= 15 and re.match(r"[A-Z]{2}\d{2}", compatto) and _iban_ok(compatto):
+                    if L >= 15 and re.match(r"[A-Z]{2}\d{2}", compatto) and _iban_ok(compatto) \
+                            and sum(c.isdigit() for c in compatto) >= 0.6 * L:
                         preso = (L, "[IBAN]")
                         break
             if preso:
@@ -1588,6 +1656,12 @@ class _Sostitutore:
             if v in self.campi:
                 a = t.index(v)
                 cand.append((a, a + len(v), self.campi[v], v))
+            elif "\n" in v:   # celle di tabella Docling: una per riga, nello stesso segmento
+                for riga in re.finditer(r"[^\n]+", t):
+                    w = riga.group(0).strip()
+                    if w in self.campi:
+                        a = riga.start() + riga.group(0).index(w)
+                        cand.append((a, a + len(w), self.campi[w], w))
             for m in URL_RX.finditer(t):
                 compatto = re.sub(r"[^a-z0-9]", "", m.group(0).lower())
                 if any(k and k in compatto for k in self.chiavi_url):
@@ -1788,7 +1862,9 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
         coppie.append((w, f))
         note_p.append("«%s» sembra «%s» letto male dall'OCR: sostituito con «%s», controlla" % (w, giusto, f))
     sost = _Sostitutore(coppie, segnaposto_precedenti=precedente.get("segnaposto", []),
-                        campi=campi_etichettati(testi))
+                        campi={**campi_etichettati(testi),
+                               **(colonne_etichettate(doc.files) if doc.tipo == "docx" else
+                                  {o: seg for _, _, seg, o in celle_docling(doc.t) + tabelle_md(doc.t)})})
     doc.sostituisci(sost)
 
     nome_orig = os.path.basename(nome_file or percorso)
