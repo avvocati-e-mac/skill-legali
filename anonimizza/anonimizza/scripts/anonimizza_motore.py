@@ -1955,13 +1955,60 @@ def esporta_anonimator(percorso_tabella, destinazione=None):
     return destinazione
 
 
-# ─────────────────────────── riga di comando (solo per i test) ───────────────────────────
+# ─────────────────────────── riga di comando (Claude Code, Codex, terminale) ───────────────────────────
 
-if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] in ("analizza", "anonimizza", "ripristina"):
-    if sys.argv[1] == "analizza":
-        analizza(sys.argv[2], testo="--testo" in sys.argv)
-    elif sys.argv[1] == "anonimizza":
-        with open(sys.argv[3], encoding="utf-8") as fh:
-            anonimizza(sys.argv[2], json.load(fh), uscita=sys.argv[4])
+COMANDI = ("analizza", "classifica", "anonimizza", "ripristina", "esporta-anonimator")
+
+
+def main(argv=None):
+    """python3 anonimizza_motore.py COMANDO FILE [opzioni]. L'uscita predefinita è la cartella
+    «anonimizzati» accanto al file. Con --riservato sullo schermo vanno solo conteggi."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="anonimizza_motore.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("analizza")
+    a.add_argument("file")
+    a.add_argument("--riservato", action="store_true")
+    a.add_argument("--testo", action="store_true")
+    c = sub.add_parser("classifica")
+    c.add_argument("file")
+    c.add_argument("--llm-url", required=True)
+    c.add_argument("--modello")
+    c.add_argument("--lotto", type=int, default=40)
+    c.add_argument("--timeout", type=int, default=180)
+    c.add_argument("--consenti-remoto", action="store_true")
+    n = sub.add_parser("anonimizza")
+    n.add_argument("file")
+    n.add_argument("--dati", required=True)
+    n.add_argument("--riservato", action="store_true")
+    n.add_argument("--stile", choices=("scuola", "codici"), default="scuola")
+    n.add_argument("--tabella", help="TABELLA di un altro file della stessa pratica")
+    r = sub.add_parser("ripristina")
+    r.add_argument("file")
+    r.add_argument("--tabella", required=True)
+    r.add_argument("--riservato", action="store_true")
+    r.add_argument("--evidenzia", action="store_true")
+    e = sub.add_parser("esporta-anonimator")
+    e.add_argument("tabella")
+    for x in (a, c, n, r):
+        x.add_argument("--uscita")
+    ns = ap.parse_args(argv)
+    if ns.cmd == "esporta-anonimator":
+        esporta_anonimator(ns.tabella)
+        return 0
+    uscita = ns.uscita or os.path.join(os.path.dirname(os.path.abspath(ns.file)), "anonimizzati")
+    if ns.cmd == "analizza":
+        analizza(ns.file, testo=ns.testo, riservato=ns.riservato, uscita=uscita)
+    elif ns.cmd == "classifica":
+        return 0 if classifica(ns.file, ns.llm_url, modello=ns.modello, uscita=uscita, lotto=ns.lotto,
+                               timeout=ns.timeout, consenti_remoto=ns.consenti_remoto) else 1
+    elif ns.cmd == "anonimizza":
+        anonimizza(ns.file, ns.dati, uscita=uscita, riservato=ns.riservato, stile=ns.stile, tabella=ns.tabella)
     else:
-        ripristina(sys.argv[2], sys.argv[3], uscita=sys.argv[4])
+        ripristina(ns.file, ns.tabella, uscita=uscita, riservato=ns.riservato, evidenzia=ns.evidenzia)
+    return 0
+
+
+# in Bionic il motore si carica con exec(): lì sys.argv non contiene un comando e questo blocco non parte
+if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] in COMANDI:
+    sys.exit(main())
