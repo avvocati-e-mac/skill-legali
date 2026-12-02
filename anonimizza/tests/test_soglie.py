@@ -1,0 +1,39 @@
+# -*- coding: utf-8 -*-
+"""Soglie minime del motore sul corpus sintetico di sviluppo (livelli B e C).
+Se una modifica le abbassa, il test fallisce: i valori misurati sono in TEST-REPORT.md."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import misura  # noqa: E402
+
+SOGLIE = {
+    # formato: (richiamo per entità, copertura dell'analisi)
+    "docx": (1.0, 0.95),
+    "pagine.md": (1.0, 0.90),
+    "md": (1.0, 0.90),
+}
+
+
+class Soglie(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ris = misura.esegui(misura.carica(), "sviluppo")
+
+    def test_richiamo_e_copertura(self):
+        for formato, (richiamo, copertura) in SOGLIE.items():
+            a = self.ris[formato]
+            with self.subTest(formato=formato):
+                self.assertFalse(a["errori"], a["errori"])
+                self.assertGreaterEqual(a["richiamo_entita"], richiamo, a["residui"])
+                self.assertGreaterEqual(a["copertura"], copertura)
+
+    def test_nessuna_sostituzione_eccessiva(self):
+        for formato, a in self.ris.items():
+            with self.subTest(formato=formato):
+                self.assertEqual(a["negativi"][0], a["negativi"][1])
+
+
+if __name__ == "__main__":
+    unittest.main()

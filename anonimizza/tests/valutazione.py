@@ -44,13 +44,16 @@ def carica_motore():
     raise FileNotFoundError("motore non trovato")
 
 
-def normalizza(s):
+def normalizza(s, maiuscole=False):
+    """Forma confrontabile: senza caratteri invisibili, sosia, accenti e sillabe a capo.
+    Con maiuscole=True conserva le maiuscole (così «il gallo» non conta come residuo di «Gallo»)."""
     s = INVISIBILI.sub("", s)
     s = unicodedata.normalize("NFKC", s).translate(SOSIA)
     s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
     s = s.replace("’", "'").replace(" ", " ")
     s = re.sub(r"-\s*\n\s*", "", s)          # «Ros-\nsi» → «Rossi»
-    return re.sub(r"\s+", " ", s).casefold()
+    s = re.sub(r"\s+", " ", s)
+    return s if maiuscole else s.casefold()
 
 
 def testo_uscita(percorso):
@@ -74,10 +77,13 @@ def testo_uscita(percorso):
 
 
 def _presente(menzione, testo_norm):
-    m = normalizza(menzione).strip()
+    """Cerca la menzione come scritta, in MAIUSCOLO e con le Iniziali Maiuscole (non in minuscolo:
+    una parola comune omografa non è un residuo)."""
+    m = normalizza(menzione, maiuscole=True).strip()
     if not m:
         return False
-    return re.search(r"(?<!\w)" + re.escape(m) + r"(?!\w)", testo_norm) is not None
+    forme = {m, m.upper(), " ".join(w[:1].upper() + w[1:] for w in m.split())}
+    return any(re.search(r"(?<!\w)" + re.escape(f) + r"(?!\w)", testo_norm) for f in forme)
 
 
 def menzioni_attese(ent, formato):
@@ -91,7 +97,7 @@ def misura(gold, percorso_uscita):
     """Restituisce un dizionario di metriche per un documento."""
     formato = "docx" if str(percorso_uscita).lower().endswith(".docx") else "md"
     grezzo = testo_uscita(percorso_uscita)
-    norm = normalizza(grezzo)
+    norm = normalizza(grezzo, maiuscole=True)
     entita = []
     for e in gold["entita"]:
         if formato == "md" and e.get("solo_revisione_cancellata"):
