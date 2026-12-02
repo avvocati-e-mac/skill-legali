@@ -7,3 +7,9 @@
 # Claude local settings
 .claude/settings.local.json
 __pycache__/
+
+# Configurazioni, registri e prove locali
+.claude/launch.json
+logs/
+migliora-chiarezza-testi-legali/tests/blind/
+migliora-chiarezza-testi-legali/tests/runs/
