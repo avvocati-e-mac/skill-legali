@@ -20,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, datetime, timezone
 from xml.etree import ElementTree as ET
 
 VERSIONE = "2.0-dev (2026-12-02)"
@@ -1925,6 +1925,34 @@ def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None, riservat
               "il ripristino non abbia messo un nome vero dove la risposta parlava in astratto." % generici)
     print("FILE: " + os.path.basename(dest))
     print("ESITO: RIPRISTINO COMPLETATO")
+
+
+TIPI_ANONIMATOR = {"comune": "LUOGO", "indirizzo": "INDIRIZZO", "cap": "LUOGO", "codice fiscale": "CODICE_FISCALE",
+                   "P.IVA": "PARTITA_IVA", "IBAN": "IBAN", "email": "EMAIL", "PEC": "EMAIL", "telefono": "TELEFONO",
+                   "data": "DATA_NASCITA", "targa": "TARGA", "documento": "NUMERO_DOCUMENTO"}
+
+
+def esporta_anonimator(percorso_tabella, destinazione=None):
+    """Converte la TABELLA nel dizionario di Anonimator ({version: 1, entries: […]}), per rivedere le
+    sostituzioni nella sua interfaccia. Il file contiene i dati veri: resta riservato (permessi 600)."""
+    with open(percorso_tabella, encoding="utf-8") as fh:
+        tab = json.load(fh)
+    voci = [{"originalText": p["originale"], "pseudonym": p["fittizio"], "type": "PERSONA"}
+            for p in tab.get("persone", [])]
+    voci += [{"originalText": x["originale"], "pseudonym": x["fittizio"], "type": "ORGANIZZAZIONE"}
+             for x in tab.get("societa", [])]
+    for x in tab.get("segnaposto", []):
+        cat = re.sub(r"^\[|\s*\d*\]$", "", x.get("segnaposto", ""))
+        if cat in TIPI_ANONIMATOR:   # Anonimator non ha un tipo generico: le altre voci restano fuori
+            voci.append({"originalText": x["originale"], "pseudonym": x["segnaposto"], "type": TIPI_ANONIMATOR[cat]})
+    out = {"version": 1, "exportedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "entries": voci}
+    destinazione = destinazione or re.sub(r"_TABELLA\.json$", "", percorso_tabella) + "_ANONIMATOR.json"
+    _scrivi_riservato(os.path.dirname(os.path.abspath(destinazione)), os.path.basename(destinazione), out)
+    print("ANONIMATOR: %d voci esportate (%d escluse perché senza tipo corrispondente)"
+          % (len(voci), len(tab.get("persone", [])) + len(tab.get("societa", [])) + len(tab.get("segnaposto", []))
+             - len(voci)))
+    print("FILE: " + os.path.basename(destinazione))
+    return destinazione
 
 
 # ─────────────────────────── riga di comando (solo per i test) ───────────────────────────

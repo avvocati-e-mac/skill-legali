@@ -2,6 +2,7 @@
 """Ripristino dei nomi nella risposta e riuso della TABELLA per più file della stessa pratica.
 Dati inventati."""
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -91,6 +92,17 @@ class Ripristino(unittest.TestCase):
         anon = (self.d / "atto3_ANON.md").read_text(encoding="utf-8")
         self.assertIn("Persona A", anon)
         self.assertNotIn("Tizio", anon)
+
+    def test_esporta_dizionario_anonimator(self):
+        _, out = esegui_silenzioso(M.esporta_anonimator, str(self.tab))
+        d = json.loads((self.d / "atto1_ANONIMATOR.json").read_text(encoding="utf-8"))
+        self.assertEqual(d["version"], 1)
+        tipi = {(e["originalText"], e["type"]) for e in d["entries"]}
+        self.assertIn(("Ottavio Brambilla", "PERSONA"), tipi)
+        self.assertIn(("Edilnord Costruzioni", "ORGANIZZAZIONE"), tipi)
+        self.assertIn(("Castelfranco Emilia", "LUOGO"), tipi)
+        if os.name != "nt":
+            self.assertEqual((self.d / "atto1_ANONIMATOR.json").stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":
