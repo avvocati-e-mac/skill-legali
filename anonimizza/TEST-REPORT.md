@@ -64,6 +64,21 @@ Prove eseguite prima delle ultime correzioni del motore: 8 dei 12 residui di Qwe
 («2024/0062-MO»), ora riconosciuti da una regola fissa. Gli altri: «G. Ferrara», «Padova» (cognome che è anche città),
 «Rodari», «Responsabile del reparto fonderia». Il modello consigliato resta Qwen 35B A3B; ds4 solo come secondo parere.
 
+## Secondo passaggio — rilettura del testo pseudonimizzato (50 pezzi con residui noti)
+
+`tests/confronto_ricontrollo.py`: 50 pezzi da 2500 caratteri in cui restano apposta una persona e i dati che
+l'avvocato avrebbe aggiunto a mano (87 residui).
+
+| Modello | Residui trovati | Segnalazioni non attese | Secondi per pezzo |
+|---|---|---|---|
+| Qwen3.6-35B-A3B | 72/87 (83%) | 30 | 3,8 |
+| ds4 Qwen3.8-Flash-Next Q2 | **83/87 (95%)** | 38 | 20,7 |
+
+ds4 trova in più soprattutto il ruolo «Responsabile del reparto fonderia» (4/4 contro 0/4), nomi in MAIUSCOLO e
+cognomi isolati. Molte «segnalazioni non attese» non sono errori: luoghi minori («frazione Roncadelle», «Condominio Le
+Magnolie»), dati particolari (sindacato, religione) e resti di denominazioni («Alfa casanova srl») che il corpus non
+conta come entità ma che un avvocato vorrebbe vedere.
+
 ## Red team alla cieca
 
 28 casi di pseudonimizzazione e 2 di ripristino, scritti da un agente che non vedeva il motore (`tests/red_team/casi.py`):
