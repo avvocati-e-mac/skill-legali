@@ -37,7 +37,8 @@ COMUNI = {
     "Parma": ("G337", "PR", 43121), "Modena": ("F257", "MO", 41121),
     "Brescia": ("B157", "BS", 25121), "Perugia": ("G478", "PG", 6121),
 }
-COMUNI_ESCLUSI = ("Roma", "Milano", "Bologna", "Ravenna")  # usati come istituzioni
+COMUNI_ESCLUSI = ("Roma", "Milano", "Bologna", "Ravenna", "Brescia", "Cagliari", "Genova", "Modena", "Padova",
+                  "Parma", "Trieste", "Venezia", "Verona")  # sedi di uffici giudiziari nei modelli
 VIE = ["Via dei Tigli", "Viale delle Querce", "Via Roma", "Via dei Mille Ulivi",
        "Corso Italia", "Via della Fonte", "Piazza del Mercato", "Via dei Mandorli",
        "Via Nuova", "Largo dei Pioppi", "Via del Lavoro", "Via San Giorgio Vecchio"]

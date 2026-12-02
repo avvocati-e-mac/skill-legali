@@ -10,17 +10,17 @@ import misura  # noqa: E402
 
 SOGLIE = {
     # formato: (richiamo per entità, copertura dell'analisi)
-    "docx": (0.995, 0.90),
-    "pagine.md": (0.995, 0.88),
-    "md": (0.995, 0.88),
+    "docx": (1.0, 0.92),
+    "pagine.md": (1.0, 0.90),
+    "md": (1.0, 0.90),
 }
 
 
 class Soglie(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # 90 documenti: i 9 modelli con dieci identità diverse ciascuno
-        cls.ris = misura.esegui(misura.carica(), "sviluppo", list(range(1, 91)))
+        # 190 documenti: i 19 modelli con dieci identità diverse ciascuno
+        cls.ris = misura.esegui(misura.carica(), "sviluppo", list(range(1, 191)))
 
     def test_richiamo_e_copertura(self):
         for formato, (richiamo, copertura) in SOGLIE.items():
@@ -33,7 +33,7 @@ class Soglie(unittest.TestCase):
     def test_nessuna_sostituzione_eccessiva(self):
         for formato, a in self.ris.items():
             with self.subTest(formato=formato):
-                self.assertGreaterEqual(a["negativi"][0], a["negativi"][1] - 5)  # 5 città-sede ambigue, vedi HANDOFF
+                self.assertEqual(a["negativi"][0], a["negativi"][1])
 
 
 if __name__ == "__main__":

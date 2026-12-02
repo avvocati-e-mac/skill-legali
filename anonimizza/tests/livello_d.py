@@ -78,12 +78,14 @@ def main():
     ap.add_argument("--semi", help="es. 1-90 oppure 1,5,9: più documenti con identità diverse")
     ap.add_argument("--modello")
     ap.add_argument("--json")
+    ap.add_argument("--timeout", type=int, default=300, help="secondi massimi per chiamata al modello")
     ns = ap.parse_args()
     url = os.environ.get("ANONIMIZZA_LLM_URL")
     if not url:
         print("Imposta ANONIMIZZA_LLM_URL (server locale compatibile OpenAI).")
         return 2
-    agg, righe = esegui(url, ns.documenti, ns.formato, ns.insieme, ns.modello, semi=leggi_semi(ns.semi))
+    agg, righe = esegui(url, ns.documenti, ns.formato, ns.insieme, ns.modello, timeout=ns.timeout,
+                       semi=leggi_semi(ns.semi))
     for r in righe:
         print("%-28s %-60s %6.0f s" % r)
     cl = agg["per_classe"]
