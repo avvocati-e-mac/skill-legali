@@ -213,12 +213,29 @@ class Doc:
             "negativi": self.negativi, "da_segnalare": self.da_segnalare, "casi": self.casi,
             "dati_oracolo": {
                 "persone": [{"nome": e.dati["nome"], "cognome": e.dati["cognome"],
-                             "genere": e.dati["genere"], "ruolo": e.dati["ruolo"], "varianti": []}
+                             "genere": e.dati["genere"], "ruolo": e.dati["ruolo"], "varianti": soprannomi(e)}
                             for e in pers],
                 "societa": [{"nome": e.dati["nome"], "varianti": []} for e in soc],
                 "altri": self.oracolo_altri,
             },
         }
+
+
+def soprannomi(e):
+    """Varianti che un avvocato attento indicherebbe: soprannomi e diminutivi scritti nel testo («Gianni» per
+    Giovanni). Restano fuori le forme derivabili dal nome (anche unite: «Annamaria») e quelle storpiate
+    da OCR, sosia o caratteri invisibili, che il motore deve riconoscere da solo."""
+    noti = {w.lower() for w in (e.dati["nome"] + " " + e.dati["cognome"]).split()}
+    unito = e.dati["nome"].replace(" ", "").lower()
+    out = []
+    for m in e.menzioni:
+        if " " in m or not re.fullmatch(r"[A-Za-zÀ-ÿ']+", m) or m.lower() in noti or m.lower() == unito:
+            continue
+        if any(len(m) == len(w) and sum(a != b for a, b in zip(m.lower(), w)) <= 1 for w in noti):
+            continue
+        if m not in out:
+            out.append(m)
+    return out
 
 
 def testo_pezzi(parti, md=False, grassetto=False):

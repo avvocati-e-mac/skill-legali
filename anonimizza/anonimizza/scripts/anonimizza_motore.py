@@ -171,6 +171,12 @@ RILEVATORI = [
     ("cf", _c(r"(?<![A-Za-z0-9])[A-Za-z]{6}[0-9LMNPQRSTUVlmnpqrstuv]{2}[A-EHLMPRSTa-ehlmprst]"
               r"[0-9LMNPQRSTUVlmnpqrstuv]{2}[A-Za-z][0-9LMNPQRSTUVlmnpqrstuv]{3}[A-Za-z](?![A-Za-z0-9])"),
      [(0, "[codice fiscale]")], "cf"),
+    # dopo «C.F.» un codice di 16 caratteri è un codice fiscale anche se l'OCR ha confuso qualche lettera
+    ("cf_etichetta", _c(r"(?i:c\.\s?f\.|codice\s+fiscale|cod\.\s?fisc\.)[\s:.n°]*([A-Za-z0-9]{16})(?![A-Za-z0-9])"),
+     [(1, "[codice fiscale]")], "cf_rumore"),
+    # «documento YN18027Ub»: codice misto lettere e cifre subito dopo «documento»
+    ("documento_codice", _c(r"(?i:documento|doc\.\s?id\.?)\s*(?:n\.|nr\.|n°)?\s*:?\s*([A-Za-z]{1,3}\d{5,9}[A-Za-z]{0,3})(?![\w])"),
+     [(1, "[documento]")], None),
     ("piva_etichetta", _c(r"(?i:p\.?\s?iva|partita\s+iva|c\.?\s?f\.?|codice\s+fiscale)[\s:./n°-]*"
                           r"((?:IT\s?)?\d{11})(?!\d)"), [(1, "[P.IVA]")], None),
     ("piva", _c(r"(?<![\d.,])(?:IT\s?)?\d{11}(?![\d.,]\d|\d)"), [(0, "[P.IVA]")], "piva"),
@@ -201,7 +207,7 @@ RILEVATORI = [
      [(0, "[url]")], None),
     ("comune_via", _c(rf"(?<!\w)(?i:in|a)\s+({COMUNE}{PROV})\s*,?\s*(?=(?i:{VIA_PREF})\.?\s)"),
      [(1, "[comune]")], None),
-    ("telefono", _c(r"(?<![\w/.,+])(?:\+|00(?=39))?(?:39[\s.\-]?)?(?:3\d{2}|0\d{1,3})(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
+    ("telefono", _c(r"(?<![\w/.,+])(?:\+|00(?=39))?(?:39[\s.\-]?)?(?:3\d{2}|0\d{1,3}|\(0\d{1,3}\))(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
      [(0, "[telefono]")], "tel"),
     # numeri esteri: «+49 30 123456», «+1 (415) 555-2671», «00 44 20 7946 0958», «(+1) 202-555-0143»
     ("telefono_estero", _c(r"(?<![\w+])(?:\(\+\d{1,3}\)|\+\d{1,3}|00[\s.]?(?!39)\d{1,3})(?:[\s.\-]?\(\d{1,4}\))?"
@@ -280,8 +286,9 @@ ETICHETTE = [
     (r"comune(?:\s+di\s+residenza)?|citt[àa]|residenza|localit[àa]", "[comune]"),
     (r"c\.?a\.?p\.?", "[cap]"),
     (r"indirizzo|domicilio|via", "[indirizzo]"),
-    (r"passaporto|patente(?:\s+di\s+guida)?|carta\s+d['’]\s?identit[àa]|documento(?:\s+di\s+identit[àa])?",
-     "[documento]"),
+    (r"passaporto|patente(?:\s+di\s+guida)?|carta\s+d['’]\s?identit[àa]|documento(?:\s+di\s+identit[àa])?|"
+     r"permesso\s+di\s+soggiorno|carta\s+di\s+soggiorno", "[documento]"),
+    (r"tessera\s+sanitaria", "[tessera]"),
     (r"telefono|tel|cellulare|cell", "[telefono]"),
 ]
 _ETICHETTA = "|".join("(?P<e%d>%s)" % (i, e) for i, (e, _) in enumerate(ETICHETTE))
@@ -456,6 +463,10 @@ def _valida(tipo, m, testo):
             d = d[2:]
         # i fissi italiani possono avere 8 cifre in tutto («02 519974»)
         return (s, e) if 9 <= len(d) <= 11 or (len(d) == 8 and d[0] == "0" and re.search(r"\D", v.strip())) else None
+    if tipo == "cf_rumore":
+        v1 = m.group(1)
+        lettere, cifre = sum(c.isalpha() for c in v1), sum(c.isdigit() for c in v1)
+        return m.span(1) if lettere >= 6 and cifre >= 3 else None
     if tipo == "luhn":
         d = [int(c) for c in re.sub(r"\D", "", v)]
         if not 13 <= len(d) <= 19 or len(set(d)) == 1 and d[0] == 0:
@@ -1381,6 +1392,10 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
             if cnt_n[nome.lower()] > 1:
                 note_p.append("il nome «%s» è di più persone: da solo è stato sostituito con «%s»" % (nome, f))
         cp += [_norm(v) for v in (p.get("varianti", []) or [])]
+        # «Anna Maria» anche come «Annamaria», «Gian Marco» come «Gianmarco»
+        if nome and len(nome.split()) == 2:
+            unito = nome.split()[0] + nome.split()[1].lower()
+            cp += [unito, unito + " " + cognome] if cognome else [unito]
         # «Müller» anche come «Muller» e «Mueller» (tastiere senza accenti, OCR)
         for o in list(cp):
             if re.search(r"[À-ÿ]", o):

@@ -98,11 +98,15 @@ def misura(gold, percorso_uscita):
     formato = "docx" if str(percorso_uscita).lower().endswith(".docx") else "md"
     grezzo = testo_uscita(percorso_uscita)
     norm = normalizza(grezzo, maiuscole=True)
+    # le menzioni dentro un controllo negativo («Tribunale di Brescia») non sono residui
+    norm_ent = norm
+    for n in gold.get("negativi", []):
+        norm_ent = norm_ent.replace(normalizza(n, maiuscole=True), " ")
     entita = []
     for e in gold["entita"]:
         if formato == "md" and e.get("solo_revisione_cancellata"):
             continue
-        rimaste = [m for m in menzioni_attese(e, formato) if _presente(m, norm)]
+        rimaste = [m for m in menzioni_attese(e, formato) if _presente(m, norm_ent)]
         entita.append({"id": e["id"], "categoria": e["categoria"], "classe": e.get("classe", "diretto"),
                        "protetta": not rimaste, "rimaste": rimaste})
     negativi = [{"testo": n, "conservato": n in grezzo or _presente(n, norm)} for n in gold.get("negativi", [])]
