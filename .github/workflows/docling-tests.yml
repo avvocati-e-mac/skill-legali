@@ -1,0 +1,38 @@
+name: docling-citazioni-pdf
+
+# Runs the offline test suite of the Docling citation skill on Windows, Linux
+# and macOS. No Docling server, no network calls from the tests, no secrets.
+on:
+  push:
+    paths:
+      - 'docling-citazioni-pdf/**'
+      - '.github/workflows/docling-tests.yml'
+  pull_request:
+    paths:
+      - 'docling-citazioni-pdf/**'
+      - '.github/workflows/docling-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.10', '3.13']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install optional PDF libraries used by the live tests
+        run: python -m pip install pypdfium2 pypdf
+      - name: Install qpdf as independent validator (Linux only)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y qpdf
+      - name: Run offline tests
+        run: python -B -m unittest discover -s docling-citazioni-pdf/tests -v
