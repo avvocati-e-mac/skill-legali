@@ -1,2 +1,5 @@
+# Keep LF everywhere so sources match the .skill archive on Windows checkouts too.
+* text=auto eol=lf
 tests/fixtures/*.pdf binary
 *.skill binary
+*.pdf binary
