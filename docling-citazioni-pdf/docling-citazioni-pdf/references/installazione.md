@@ -50,7 +50,11 @@ DOCLING_MCP_CONVERSION_MODE=local uvx --from 'docling-mcp[local]' docling-mcp-se
 lo avvia il client MCP. Se manca uv, guida l'utente tramite la
 [documentazione ufficiale di installazione uv](https://docs.astral.sh/uv/getting-started/installation/)
 oppure usa l'alternativa pip sotto, con un Python compatibile già presente.
-Non installare o aggiornare componenti senza l'autorizzazione necessaria.
+Non installare o aggiornare componenti senza il permesso esplicito dell'utente.
+Prima di chiederlo spiega cosa manca, perché serve, dove andrà e con quale
+comando, cosa non farai, come annullare e l'alternativa senza installazione,
+come descritto nella sezione «Prima di installare» di [evidenziazione-e-link.md](evidenziazione-e-link.md).
+La regola vale per Docling, uv, pypdfium2 e pypdf.
 
 Mantieni i gruppi di strumenti e le impostazioni predefinite del server.
 Il README corrente documenta OCR attivo e descrizioni immagini disattive per
@@ -171,9 +175,10 @@ riuscita. Un riscontro diretto sul PDF accessibile resta un metodo distinto
 di verifica, da dichiarare senza inventare provenienze Docling.
 
 Gli helper di ispezione/confronto PDF richiedono `pypdfium2`, spesso già presente
-nell'ambiente locale. Se manca, usa un lettore disponibile o predisponi quella
-sola dipendenza entro il mandato; non serve un secondo Docling nel Python della
-chat per leggere il JSON.
+nell'ambiente locale; evidenziazione e controllo dei link PDF richiedono anche
+`pypdf`. Se mancano, usa un lettore disponibile oppure proponi l'installazione
+di quei soli componenti con la procedura di consenso indicata sopra; non serve
+un secondo Docling nel Python della chat per leggere il JSON.
 
 ## Fonti primarie
 

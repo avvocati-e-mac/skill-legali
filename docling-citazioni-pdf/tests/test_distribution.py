@@ -34,7 +34,9 @@ class DistributionTests(unittest.TestCase):
 
     def test_local_resource_links_resolve(self):
         for source in SKILL.rglob('*.md'):
-            for target in re.findall(r'\]\(([^)]+)\)', source.read_text()):
+            # Examples inside code spans or fenced blocks are not links of the guide.
+            text = re.sub(r'```.*?```|`[^`\n]*`', '', source.read_text(), flags=re.S)
+            for target in re.findall(r'\]\(([^)]+)\)', text):
                 if '://' not in target and not target.startswith('#'):
                     self.assertTrue((source.parent/target).is_file(), (source, target))
 

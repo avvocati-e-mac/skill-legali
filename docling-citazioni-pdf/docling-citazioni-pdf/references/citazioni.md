@@ -30,6 +30,8 @@ fisici conservati nel registro. Preferenza tipografica e certezza del riscontro
 restano separate: «p. candidata 3, non verificata» non deve diventare «p. 3»
 soltanto per rendere uniforme il testo. Link alla pagina sono facoltativi se il
 lettore li supporta; non promettere che `#page=N` funzioni in tutte le app.
+Per link verificati o una copia del PDF con i passi evidenziati apri
+[evidenziazione-e-link.md](evidenziazione-e-link.md).
 
 `p./pag.` e `pp./pagg.` sono varianti ammesse, anche nelle guide giuridiche;
 non esiste un unico stile editoriale valido per ogni sede. Per una pubblicazione

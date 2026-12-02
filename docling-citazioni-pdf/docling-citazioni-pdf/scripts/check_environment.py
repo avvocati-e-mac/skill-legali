@@ -18,7 +18,7 @@ import shutil
 import sys
 
 
-PACKAGES = ("docling", "docling-slim", "docling-core", "docling-mcp", "mcp", "pypdfium2")
+PACKAGES = ("docling", "docling-slim", "docling-core", "docling-mcp", "mcp", "pypdfium2", "pypdf")
 COMMANDS = ("docling-mcp-server", "uv", "python3", "pdftotext", "pdftoppm")
 
 
