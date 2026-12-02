@@ -58,7 +58,7 @@ I correttivi che hanno chiuso le ultime lacune emerse dal corpus sono quattro:
 | Modello | Completati | Richiamo per entità | Diretti | Negativi | Tempo per documento |
 |---|---|---|---|---|---|
 | Qwen3.6-35B-A3B UD-Q3_K_XL (llama-server) | 19/19 | 97,3% | 370/372 | 101/102 | 20–68 s |
-| ds4 Qwen3.8-Flash-Next Q2 (SSD streaming), attesa 5 min | 16/19 | ~97% sui completati | — | 84/85 | 90–234 s |
+| ds4 Qwen3.8-Flash-Next Q2 (SSD streaming), attesa 30 min | 19/19 | 97,1% | 369/372 | 101/102 | 89–402 s |
 
 Prove eseguite prima delle ultime correzioni del motore: 8 dei 12 residui di Qwen erano numeri di pratica interni
 («2024/0062-MO»), ora riconosciuti da una regola fissa. Gli altri: «G. Ferrara», «Padova» (cognome che è anche città),

@@ -28,8 +28,8 @@ nascita casuali del generatore. Soglie piene su 190 documenti (100%, 1020/1020).
 dati in scratchpad (fuori repo), 68,3% totale (vedi TEST-REPORT). TEST-REPORT aggiornato.
 
 ## Da fare
-1. Prova ds4 con `--timeout 1800` sui 19 tipi (lanciata in background il 2026-12-02 sera, risultati in
-   scratchpad `ds4_19b.txt`); poi Qwen 35B A3B di nuovo sui 19 tipi con il motore attuale per il confronto finale.
+1. FATTO: ds4 con `--timeout 1800`: 19/19, 97,1%, 89–402 s/doc (Qwen 97,3%, 20–68 s). Stesso motore per entrambi,
+   precedente ai fix sui numeri di pratica. Da rifare Qwen sui 19 tipi con il motore attuale.
 2. Misura finale sull'insieme di verifica, una sola volta: `misura.py --insieme verifica`.
 3. Restano aperti: «v. Roma 7»; date e città senza contesto (scelta di progetto, da discutere con l'utente).
 
