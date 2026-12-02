@@ -83,11 +83,11 @@ def copertura(motore, gold, percorso):
     return out
 
 
-def esegui(motore, insieme="sviluppo"):
+def esegui(motore, insieme="sviluppo", semi=None):
     risultati = {}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        genera_corpus.genera(d / "corpus", insieme)
+        genera_corpus.genera(d / "corpus", insieme, semi)
         golds = sorted((d / "corpus").glob("*.gold.json"))
         for formato, suffisso in (("docx", ".docx"), ("pagine.md", ".pagine.md"), ("md", ".md")):
             misure, cop, errori = [], [], []
@@ -148,14 +148,25 @@ def stampa(ris, titolo):
     print()
 
 
+def leggi_semi(testo):
+    if not testo:
+        return None
+    out = []
+    for parte in testo.split(","):
+        a, _, b = parte.partition("-")
+        out += list(range(int(a), int(b) + 1)) if b else [int(a)]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--motore")
     ap.add_argument("--insieme", default="sviluppo")
+    ap.add_argument("--semi", help="es. 1-90 oppure 1,5,9: più documenti con identità diverse")
     ap.add_argument("--json")
     ap.add_argument("--residui", action="store_true", help="elenca le menzioni rimaste (dati inventati)")
     ns = ap.parse_args()
-    ris = esegui(carica(ns.motore), ns.insieme)
+    ris = esegui(carica(ns.motore), ns.insieme, leggi_semi(ns.semi))
     stampa(ris, "Motore %s — insieme %s" % (ns.motore or "attuale", ns.insieme))
     if ns.residui:
         for f, a in ris.items():

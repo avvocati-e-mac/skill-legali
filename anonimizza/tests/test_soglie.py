@@ -19,7 +19,8 @@ SOGLIE = {
 class Soglie(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.ris = misura.esegui(misura.carica(), "sviluppo")
+        # 90 documenti: i 9 modelli con dieci identità diverse ciascuno
+        cls.ris = misura.esegui(misura.carica(), "sviluppo", list(range(1, 91)))
 
     def test_richiamo_e_copertura(self):
         for formato, (richiamo, copertura) in SOGLIE.items():
