@@ -137,7 +137,8 @@ COMW = rf"(?:{CAPW}|{UPW})"
 PART = r"(?:di|del|della|dei|de|in|sul|sulla|al|nell['’]|d['’])"
 VIA_PREF = (r"(?:via\s+privata|viale|via|v\.le|piazzale|piazza|p\.zza|p\.za|p\.le|corso|c\.so|largo|"
             r"vicolo|vico|strada|str\.|località|loc\.|contrada|c\.da|frazione|fraz\.|borgo|lungomare|"
-            r"lungotevere|lungarno|salita|calle|riviera|borgata|rione|quartiere|regione|"
+            r"lungotevere|lungarno|salita|calle|riviera|borgata|rione|quartiere|regione|cascina|vocabolo|podere|"
+            r"masseria|"
             r"strada\s+(?:provinciale|statale|comunale|vicinale)|s\.p\.|s\.s\.)")
 VIA_NEG = (r"(?i:via|viale|v\.le|piazza|piazzale|p\.zza|p\.le|corso|c\.so|largo|vicolo|strada|"
            r"località|loc\.)(?!\w)")
@@ -185,6 +186,13 @@ RILEVATORI = [
     # sigla DOPO il numero: «n. 1234/2022 RG», «3456/21 RGNR», «789/22 RG GIP», «99/2023 V.G.», «1234/2022/R.G.»
     # numero di pratica interno dello studio: «2024/0062-MO», «(pratica 2023/0574-VR)»
     ("pratica_studio", _c(r"(?<![\w/.\-])((?:19|20)\d\d/\d{2,6}-[A-Z]{1,4})(?![\w/\-])"), [(1, "[pratica]")], None),
+    # partita IVA con il prefisso del paese: «IT43094122600»
+    ("piva_it", _c(r"(?<![\w])(IT\s?\d{11})(?![\w])"), [(1, "[partita IVA]")], None),
+    # carta di pagamento senza etichetta: 13-19 cifre consecutive con il controllo di Luhn
+    ("carta_nuda", _c(r"(?<![\w.,/\-])([2-6]\d{12,18})(?![\w.,/\-])"), [(1, "[carta]")], "luhn_nudo"),
+    # codice alfanumerico senza etichetta («il mio SRD275682U»): maiuscole e almeno quattro cifre
+    ("codice_misto", _c(r"(?<![\w/.\-@:#])((?=[A-Z0-9]{7,12}(?![\w@:]|[./\-]\w))(?=(?:[A-Z]*\d){4})(?=\d*[A-Z])"
+                        r"[A-Z0-9]+)(?![\w@:]|[./\-]\w)"), [(1, "[codice]")], None),
     ("rg_dopo", _c(r"(?<![\w/])(\d{1,7}\s*/\s*\d{2,4})(?=\s*/?\s*(?i:r\.?\s?g\.?\s?(?:n\.?\s?r\.?|e\.?|a\.?\s?c\.?|"
                    r"l\.?|gip|gup|dib\.?)?|rgnr|rge|v\.\s?g\.|vg|r\.?\s?f\.?)(?![\w]))"), [(1, "[numero R.G.]")], None),
     ("data_nascita", _c(rf"(?i:nat[oa]|nati|nate)(?:\s+(?i:a|in)\s+{COMUNE}{PROV})?\s*,?\s*"
@@ -470,6 +478,11 @@ def _valida(tipo, m, testo):
         v1 = m.group(1)
         lettere, cifre = sum(c.isalpha() for c in v1), sum(c.isdigit() for c in v1)
         return m.span(1) if lettere >= 6 and cifre >= 3 else None
+    if tipo == "luhn_nudo":
+        v = m.group(1)
+        tot = sum(int(c) if i % 2 == 0 else (int(c) * 2 - 9 if int(c) > 4 else int(c) * 2)
+                  for i, c in enumerate(reversed(v)))
+        return m.span(1) if tot % 10 == 0 else None
     if tipo == "luhn":
         d = [int(c) for c in re.sub(r"\D", "", v)]
         if not 13 <= len(d) <= 19 or len(set(d)) == 1 and d[0] == 0:
