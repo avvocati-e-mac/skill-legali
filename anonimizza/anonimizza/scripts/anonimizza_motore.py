@@ -161,7 +161,7 @@ def _c(p, f=0):
 
 # rilevatori: (nome, regex, [(gruppo, segnaposto)], validatore opzionale)
 RILEVATORI = [
-    ("iban", _c(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,32}"), [(0, "[IBAN]")], "iban"),
+    ("iban", _c(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:(?:[ ]|[ ]?\n[ ]?)?[A-Z0-9]){11,32}"), [(0, "[IBAN]")], "iban"),
     ("email", _c(r"(?<![\w.%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
      [(0, "[email]")], None),
     ("cf", _c(r"(?<![A-Za-z0-9])[A-Za-z]{6}[0-9LMNPQRSTUVlmnpqrstuv]{2}[A-EHLMPRSTa-ehlmprst]"
@@ -193,7 +193,7 @@ RILEVATORI = [
      [(0, "[url]")], None),
     ("comune_via", _c(rf"(?<!\w)(?i:in|a)\s+({COMUNE}{PROV})\s*,?\s*(?=(?i:{VIA_PREF})\.?\s)"),
      [(1, "[comune]")], None),
-    ("telefono", _c(r"(?<![\w/.,+])(?:\+|00)?(?:39[\s.]?)?(?:3\d{2}|0\d{1,3})(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
+    ("telefono", _c(r"(?<![\w/.,+])(?:\+|00(?=39))?(?:39[\s.]?)?(?:3\d{2}|0\d{1,3})(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
      [(0, "[telefono]")], "tel"),
     ("targa", _c(r"(?<![A-Z0-9])[A-HJ-NPR-TV-Z]{2}\s?\d{3}\s?[A-HJ-NPR-TV-Z]{2}(?![A-Za-z0-9])"),
      [(0, "[targa]")], None),
@@ -280,21 +280,35 @@ def _chiave_ocr(w):
     return w.lower().replace("rn", "m").replace("vv", "w").translate(OCR_CONFUSIONI)
 
 
+OCR_SOSIA = {"i": "[il1|!]", "l": "[il1|]", "o": "[o0]", "s": "[s5]", "b": "[b8]", "g": "[g6q]", "e": "[ec]",
+             "a": "[a@]", "m": "(?:m|rn)", "w": "(?:w|vv)", "'": "['’ ]?", "’": "['’ ]?", " ": "\\s*"}
+
+
+def _regex_ocr(nome):
+    """Ogni lettera può essere letta come un suo sosia; in più UNA posizione può essere un carattere
+    tipico del rumore dell'OCR (l, 1, i, |, !, 0)."""
+    pezzi = [OCR_SOSIA.get(c, re.escape(c)) for c in nome.lower()]
+    alternative = ["".join(pezzi)]
+    for i, c in enumerate(nome.lower()):
+        if c.isalpha():
+            alternative.append("".join(pezzi[:i]) + "[l1i|!0]" + "".join(pezzi[i + 1:]))
+    return "(?:" + "|".join(alternative) + ")"
+
+
 def varianti_ocr(testo, persone):
-    """Parole del testo che differiscono da un nome classificato solo per le tipiche confusioni dell'OCR
-    («Gall0», «Orlandl», «Rossl»). Restituisce [(variante, fittizio, nome corretto)]."""
-    chiavi = {}
-    for p in persone:
-        for w in (p.get("cognome", ""), p.get("originale", "").split()[0] if p.get("originale") else ""):
-            if len(w) >= 4:
-                chiavi.setdefault(_chiave_ocr(w), (p["fittizio"], w))
+    """Forme del testo che differiscono da un cognome classificato solo per le tipiche confusioni dell'OCR
+    («Gall0», «Ferrarl», «D'Angel0», «De Lucl»). Restituisce [(variante, fittizio, cognome corretto)]."""
     out, visti = [], set()
-    for m in re.finditer(r"(?<![\w])[A-ZÀ-Ý][\wÀ-ÿ|]{3,}", testo):
-        w = m.group(0)
-        k = _chiave_ocr(w)
-        if k in chiavi and w != chiavi[k][1] and w.lower() != chiavi[k][1].lower() and w not in visti:
-            visti.add(w)
-            out.append((w, chiavi[k][0], chiavi[k][1]))
+    for p in persone:
+        cog = p.get("cognome", "")
+        if len(cog) < 4:
+            continue
+        rx = re.compile(r"(?<!\w)" + _regex_ocr(cog) + r"(?!\w)", re.I)
+        for m in rx.finditer(testo):
+            w = m.group(0)
+            if w.lower() != cog.lower() and w not in visti and w[:1].isupper():
+                visti.add(w)
+                out.append((w, p["fittizio"], cog))
     return out
 
 
@@ -326,10 +340,12 @@ CANDIDATI_PERSONA = [
     # etichette dei moduli (da Anonimator): «Dipendente: FERRARA LAURA», «Firmato da: …»
     _c(rf"(?<!\w)(?i:dipendente|lavorat(?:ore|rice)|firmato\s+da|cognome\s+e\s+nome|nome\s+e\s+cognome|"
        rf"richiedente|mandante|assistit[oa]|ricorrente|resistente|conduttore|locatore|intestatari[oa]|"
-       rf"dichiarante|paziente|periziand[oa])\s*:\s*(?:{TITOLO}\s*)?({NOMEP})"),
+       rf"dichiarante|paziente|periziand[oa]|cognome|nome)\s*:\s*(?:{TITOLO}\s*)?({NOMEP})"),
 ]
 CANDIDATO_SOCIETA = _c(rf"((?:{NOMEP_TOK}|&)(?:[\s-]+(?:{NOMEP_TOK}|&|e|di|\d+|[{MIN}]{{3,}})){{0,4}})[\s,]+"
                        rf"{FORMA_SOC}(?!\w)")
+# «Cognome: Ferrara»: l'etichetta dice che è un cognome anche se la parola è una città o una parola nota
+CAMPO_PERSONA = _c(rf"(?<!\w)(?i:cognome(?:\s+e\s+nome)?|nome\s+e\s+cognome)\s*:\s*({NOMEP})")
 ENTE = _c(rf"(?<!\w)(?i:tribunale(?:\s+ordinario)?|corte\s+d['’]\s*appello|corte\s+di\s+appello|corte|procura(?:\s+della\s+repubblica)?"
           rf"(?:\s+presso\s+il\s+tribunale)?|giudice\s+di\s+pace|t\.?a\.?r\.?|consiglio\s+di\s+stato|comune|regione|"
           rf"provincia|prefettura|questura|agenzia\s+delle\s+entrate|camera\s+di\s+commercio|ordine\s+degli\s+avvocati|"
@@ -391,13 +407,13 @@ def _valida(tipo, m, testo):
     s, e = m.span()
     v = m.group(0)
     if tipo == "iban":
-        compatto = v.replace(" ", "")
+        compatto = re.sub(r"\s", "", v)   # anche a capo: i .md di Docling vanno a capo a 72 colonne
         for L in range(len(compatto), 14, -1):
             if _iban_ok(compatto[:L]) or (compatto.startswith("IT") and L == 27):
                 # riporta L caratteri compatti a uno span con spazi
                 cont, i = 0, 0
                 while i < len(v) and cont < L:
-                    if v[i] != " ":
+                    if not v[i].isspace():
                         cont += 1
                     i += 1
                 return s, s + i
@@ -407,12 +423,15 @@ def _valida(tipo, m, testo):
     if tipo == "piva":
         return (s, e) if _piva_ok(v) else None
     if tipo == "tel":
+        if re.search(r"/\s*(?:19|20)\d\d$", v):   # «n. 34567/2021»: numero di sentenza o di ruolo
+            return None
         d = re.sub(r"\D", "", v)
         if d.startswith("0039"):
             d = d[4:]
         elif d.startswith("39") and (v.startswith("+") or len(d) > 11):
             d = d[2:]
-        return (s, e) if 9 <= len(d) <= 11 else None
+        # i fissi italiani possono avere 8 cifre in tutto («02 519974»)
+        return (s, e) if 9 <= len(d) <= 11 or (len(d) == 8 and d[0] == "0" and re.search(r"\D", v.strip())) else None
     if tipo == "giur":
         return None if GIUR.search(testo[max(0, s - 70):s]) else (s, e)
     if tipo == "cap":
@@ -936,7 +955,9 @@ def _candidati_e_dubbi(testi):
     # parole che nel documento compaiono anche in minuscolo: a inizio frase sono parole comuni
     minuscole = set()
     for _, t in testi:
-        minuscole.update(re.findall(rf"(?<![\w'’])[{MIN}]+", t))
+        # le parole dentro email e indirizzi web («g.rinaldi@…») non contano: lì tutto è minuscolo
+        t = re.sub(r"\S+@\S+|(?i:https?://|www\.)\S+|\S+\.(?:it|com|eu|net|org)\S*", " ", t)
+        minuscole.update(re.findall(rf"(?<![\w'’.@/])[{MIN}]+(?![\w.@/])", t))
     for _, t in testi:
         maschera = [False] * len(t)
 
@@ -954,6 +975,10 @@ def _candidati_e_dubbi(testi):
                 if parole:
                     persone[nome] = persone.get(nome, 0) + 1
                     copri(*m.span(1))
+        for m in CAMPO_PERSONA.finditer(t):
+            nome = _norm(m.group(1))
+            persone[nome] = persone.get(nome, 0) + 1
+            copri(*m.span(1))
         for m in CANDIDATO_SOCIETA.finditer(t):
             nome = _norm(m.group(1))
             # «Mario ha venduto alla srl»: si tiene solo la parte dopo l'ultima parola comune
@@ -1104,8 +1129,18 @@ def _token(s):
 
 
 def _iniziali(s):
-    """«acme costruzioni» → «Acme Costruzioni»; le altre forme restano come sono."""
-    return " ".join(w[:1].upper() + w[1:] for w in s.split()) if s.islower() else s
+    """«acme costruzioni» e «ACME COSTRUZIONI» → «Acme Costruzioni»; «D'ANGELO» → «D'Angelo».
+    Il modello spesso restituisce i nomi in maiuscolo come nelle intestazioni: le varianti in MAIUSCOLO
+    le aggiunge comunque _prepara, mentre la forma normale serve per il testo corrente.
+    Le sigle con il punto («E.C.») restano come sono."""
+    if not (s.islower() or s.isupper()):
+        return s
+
+    def parola(w):
+        if "." in w:
+            return w
+        return re.sub(r"(^|['’\-])(\w)", lambda m: m.group(1) + m.group(2).upper(), w.lower())
+    return " ".join(parola(w) for w in s.split())
 
 
 def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
