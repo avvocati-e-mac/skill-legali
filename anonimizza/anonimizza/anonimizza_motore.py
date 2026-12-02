@@ -1039,10 +1039,24 @@ def _iniziali(s):
     return " ".join(w[:1].upper() + w[1:] for w in s.split()) if s.islower() else s
 
 
-def _prepara(DATI, testo_doc, dubbi=()):
-    """Assegna i nomi fittizi e costruisce le coppie (originale, fittizio)."""
-    pers = DATI.get("persone", []) or []
-    socs = DATI.get("societa", DATI.get("società", [])) or []
+def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
+    """Assegna i nomi fittizi e costruisce le coppie (originale, fittizio).
+    stile="scuola": Tizio, Caio… poi Persona A; stile="codici": subito Persona A, Persona B…
+    precedente: TABELLA di un altro file della stessa pratica, così la stessa persona resta «Tizio»."""
+    pers = list(DATI.get("persone", []) or [])
+    socs = list(DATI.get("societa", DATI.get("società", [])) or [])
+    precedente = precedente or {}
+    prec_p = {_norm(x.get("originale", "")).lower(): x for x in precedente.get("persone", [])}
+    prec_s = {_norm(x.get("originale", "")).lower(): x for x in precedente.get("societa", [])}
+    presenti = {_norm((x.get("nome", "") + " " + x.get("cognome", "")).strip()).lower() for x in pers}
+    for k, x in prec_p.items():      # chi era già nella pratica resta coperto anche qui
+        if k not in presenti:
+            cog = x.get("cognome", "")
+            nome = _norm(x["originale"][:len(x["originale"]) - len(cog)]) if cog and x["originale"].endswith(cog) else ""
+            pers.append({"nome": nome, "cognome": cog or x["originale"], "genere": x.get("genere", "M"),
+                         "ruolo": x.get("ruolo", ""), "varianti": []})
+    presenti_s = {_norm(x.get("nome", "")).lower() for x in socs}
+    socs += [{"nome": x["originale"], "varianti": []} for k, x in prec_s.items() if k not in presenti_s]
     altri = DATI.get("altri", []) or []
     testo_low = testo_doc.lower()
     originali_low = set()
@@ -1054,9 +1068,9 @@ def _prepara(DATI, testo_doc, dubbi=()):
         return c.lower() not in usati and c.lower() not in originali_low and \
             not re.search(r"(?<!\w)" + re.escape(c.lower()) + r"(?!\w)", testo_low)
 
-    usati = set()
+    usati = {_norm(x.get("fittizio", "")).lower() for x in list(prec_p.values()) + list(prec_s.values())}
     coppie, tabella_p, ripr, note_p = [], [], [], []
-    radici = iter(RADICI)
+    radici = iter(RADICI if stile != "codici" else [])
     lettere = iter("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
     def prossimo(g):
@@ -1089,8 +1103,8 @@ def _prepara(DATI, testo_doc, dubbi=()):
             continue
         nome, cognome = _iniziali(nome), _iniziali(cognome)
         g = (p.get("genere") or "M").upper()[:1]
-        f = prossimo(g)
         completo_o = (nome + " " + cognome).strip()
+        f = prec_p[completo_o.lower()]["fittizio"] if completo_o.lower() in prec_p else prossimo(g)
         tabella_p.append({"originale": completo_o, "fittizio": f, "cognome": cognome or nome, "genere": g,
                           "ruolo": p.get("ruolo", "")})
         ripr += [{"fittizio": f, "originale": completo_o}, {"fittizio": f.upper(), "originale": completo_o.upper()}]
@@ -1123,9 +1137,12 @@ def _prepara(DATI, testo_doc, dubbi=()):
         nome = _iniziali(_norm(s.get("nome", "")))
         if not nome:
             continue
-        f = next((c for c in iS if libero(c, usati)), None)
+        f = prec_s[nome.lower()]["fittizio"] if nome.lower() in prec_s else \
+            next((c for c in iS if libero(c, usati)), None)
         if f is None:
             k += 1
+            while ("società %d" % k) in usati:
+                k += 1
             f = "Società %d" % k
         usati.add(f.lower())
         tabella_s.append({"originale": nome, "fittizio": f})
@@ -1175,7 +1192,7 @@ URL_RX = re.compile(r"(?i)(?<![\w@])(?:https?://|www\.)[^\s<>()\[\]\"'«»]+|(?<
 
 
 class _Sostitutore:
-    def __init__(self, coppie, con_rilevatori=True):
+    def __init__(self, coppie, con_rilevatori=True, segnaposto_precedenti=()):
         self.coppie = coppie
         self.mappa = {}
         pats = []
@@ -1189,16 +1206,24 @@ class _Sostitutore:
                            if not o.startswith("[") and len(re.sub(r"[^A-Za-zÀ-ÿ]", "", o)) >= 4}
         self.registro = []
         self.numeri, self.contatori, self.originali = {}, {}, {}
+        for x in segnaposto_precedenti:   # stessa pratica: «[comune 1]» resta lo stesso comune
+            m = re.match(r"\[(.+) (\d+)\]$", x.get("segnaposto", ""))
+            if m:
+                self.numeri[(m.group(1), self._chiave(m.group(1), x.get("originale", "")))] = x["segnaposto"]
+                self.contatori[m.group(1)] = max(self.contatori.get(m.group(1), 0), int(m.group(2)))
+                self.originali[x["segnaposto"]] = x.get("originale", "")
+
+    @staticmethod
+    def _chiave(cat, o):
+        if cat in ("telefono", "IBAN", "codice fiscale", "P.IVA", "cap", "targa") or any(
+                cat == r[0][4:] for r in RIFERIMENTI):
+            return re.sub(r"[\s.\-/]", "", o).lower()
+        return _norm(o).lower()
 
     def _numero(self, seg, o):
         """Stesso dato → stesso segnaposto numerato: «[comune 1]», «[comune 2]»… così si può ripristinare."""
         cat = seg[1:-1]
-        if cat in ("telefono", "IBAN", "codice fiscale", "P.IVA", "cap", "targa") or any(
-                cat == r[0][4:] for r in RIFERIMENTI):
-            chiave = re.sub(r"[\s.\-/]", "", o).lower()
-        else:
-            chiave = _norm(o).lower()
-        k = (cat, chiave)
+        k = (cat, self._chiave(cat, o))
         if k not in self.numeri:
             self.contatori[cat] = self.contatori.get(cat, 0) + 1
             self.numeri[k] = "[%s %d]" % (cat, self.contatori[cat])
@@ -1332,7 +1357,7 @@ def _controlli(percorso_out, coppie, ignora, fittizi):
     return errori, note
 
 
-def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False):
+def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, stile="scuola", tabella=None):
     """FASE 2. Crea <nome>_ANON.<estensione> e <nome>_TABELLA.json nella cartella di uscita.
     Accetta .docx, .md (anche .pagine.md di Docling) e .txt. Con riservato=True sullo schermo vanno solo
     conteggi e i dettagli finiscono nella scheda locale <nome>_REVISIONE.md."""
@@ -1341,6 +1366,10 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False):
     if isinstance(DATI, str):
         with open(DATI, encoding="utf-8") as fh:
             DATI = json.load(fh)
+    precedente = {}
+    if tabella:
+        with open(tabella, encoding="utf-8") as fh:
+            precedente = json.load(fh)
     try:
         doc = _Documento(percorso)
     except (ValueError, zipfile.BadZipFile) as e:
@@ -1397,8 +1426,8 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False):
     auto = {_norm(o).lower() for _, t in testi for _, _, _, o in rileva(t)}
     DATI = dict(DATI)
     DATI["altri"] = [x for x in (DATI.get("altri", []) or []) if _norm(x.get("testo", "")).lower() not in auto]
-    coppie, tab_p, tab_s, tab_a, ripr, note_p = _prepara(DATI, testo_doc, dubbi)
-    sost = _Sostitutore(coppie)
+    coppie, tab_p, tab_s, tab_a, ripr, note_p = _prepara(DATI, testo_doc, dubbi, stile=stile, precedente=precedente)
+    sost = _Sostitutore(coppie, segnaposto_precedenti=precedente.get("segnaposto", []))
     doc.sostituisci(sost)
 
     nome_orig = os.path.basename(nome_file or percorso)
@@ -1454,6 +1483,10 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False):
         "AVVISO": "RISERVATO. Contiene i dati personali in chiaro. Non inviarlo a servizi cloud. "
                   "Serve solo per ripristinare i nomi veri.",
         "file_originale": os.path.basename(nome_file or percorso),
+        "file_della_pratica": sorted(set(precedente.get("file_della_pratica", [])
+                                         + ([precedente["file_originale"]] if precedente.get("file_originale") else [])
+                                         + [os.path.basename(nome_file or percorso)])),
+        "stile": stile,
         "creato": date.today().isoformat(),
         "motore": VERSIONE,
         "persone": tab_p, "societa": tab_s, "altri": tab_a,
@@ -1726,8 +1759,11 @@ PREFISSI_COGNOME = ["il", "lo", "la", "del", "dello", "della", "al", "allo", "al
                     "col", "sul", "sulla", "coniugi", "Studio Legale", "Studio", "studio legale", "studio"]
 
 
-def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None):
-    """Rimette i nomi veri in una risposta ricevuta (.docx, .md, .txt) usando la TABELLA."""
+def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None, riservato=False, evidenzia=False):
+    """Rimette i nomi veri in una risposta ricevuta (.docx, .md, .txt) usando la TABELLA.
+    Riconosce anche gli pseudonimi ritoccati dal modello in cloud («comune 1» senza parentesi,
+    «[Comune 1]», «il Tizio»), segnala quelli inventati o usati in senso generico e, con evidenzia=True,
+    mette in grassetto (.md) i punti ripristinati per controllarli a colpo d'occhio."""
     uscita = uscita or USCITA
     os.makedirs(uscita, exist_ok=True)
     with open(percorso_tabella, encoding="utf-8") as fh:
@@ -1743,21 +1779,26 @@ def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None):
             for v in (pre, pre[:1].upper() + pre[1:]):
                 coppie.append((v + " " + f, v + " " + cog))
             coppie.append((pre.upper() + " " + f.upper(), pre.upper() + " " + cog.upper()))
-    for f, o in list(coppie):  # «[comune 1]» anche se scritto «[Comune 1]» o «[COMUNE 1]»
-        if f.startswith("["):
-            coppie += [("[" + f[1:2].upper() + f[2:], o), (f.upper(), o)]
+    for f, o in list(coppie):
+        m = re.match(r"\[(.+) (\d+)\]$", f)
+        if m:  # «[comune 1]» anche come «[Comune 1]», «[COMUNE 1]», «comune 1», «Comune 1»
+            senza = m.group(1) + " " + m.group(2)
+            coppie += [("[" + f[1:2].upper() + f[2:], o), (f.upper(), o), (senza, o), (senza[:1].upper() + senza[1:], o)]
     viste, uniche = set(), []
     for f, o in sorted(coppie, key=lambda c: -len(c[0])):
         if _norm(f) not in viste:
             viste.add(_norm(f))
-            uniche.append((f, o))
+            uniche.append((f, ("**" + o + "**") if evidenzia else o))
     sost = _Sostitutore(uniche, con_rilevatori=False)
     nome = os.path.basename(nome_file or percorso)
     base, ext = os.path.splitext(nome)
     ext = ext.lower()
+    if ext == ".docx" and evidenzia:
+        sost = _Sostitutore([(f, o.strip("*")) for f, o in uniche], con_rilevatori=False)
     dest = os.path.join(uscita, base + "_RIPRISTINATO" + ext)
     if ext == ".docx":
         ordine, files = _leggi_zip(percorso)
+        prima = "\n".join(t for _, t in _testi_documento(files))
         for n in _parti_testo(files):
             x = _xml(files, n)
             nx, _ = _elabora(x, sost)
@@ -1767,25 +1808,43 @@ def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None):
         testo = "\n".join(t for _, t in _testi_documento(_leggi_zip(dest)[1]))
     elif ext in (".md", ".txt", ".markdown"):
         with open(percorso, encoding="utf-8") as fh:
-            t = fh.read()
+            prima = t = fh.read()
         out, i = [], 0
-        for s, e, r in sost(t):
-            out.append(t[i:s] + r)
+        for s_, e, r in sost(t):
+            out.append(t[i:s_] + r)
             i = e
         out.append(t[i:])
         testo = "".join(out)
-        with open(dest, "w", encoding="utf-8") as fh:
+        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(testo)
     else:
         print("ERRORE: formato non gestito (%s). Salva la risposta come .docx, .md o .txt." % ext)
         return
     conta = {}
     for f, o in sost.registro:
-        conta[o] = conta.get(o, 0) + 1
-    print("RIPRISTINATI: " + (", ".join("%s ×%d" % kv for kv in sorted(conta.items())) or "nessuno"))
+        conta[o.strip("*")] = conta.get(o.strip("*"), 0) + 1
+    # segnaposto e pseudonimi che la tabella non conosce: inventati dal modello, mai indovinati
+    noti = {_norm(r["fittizio"]).lower() for r in tab.get("ripristino", [])}
     rimasti = sorted(set(re.findall(r"\[[A-Za-z][^\[\]\n]{1,40}? \d+\]", testo)))
+    scuola = {x for r in RADICI for x in r} | set(SOCIETA)
+    estranei = sorted({w for w in re.findall(r"(?<!\w)(?:%s)(?!\w)" % "|".join(sorted(scuola, key=len, reverse=True)), testo)
+                       if w.lower() not in noti})
+    estranei += sorted(set(m for m in re.findall(r"Persona [A-Z]\b|Società \d+", testo) if m.lower() not in noti))
+    generici = len(re.findall(r"(?i)(?:ad esempio|per esempio|es\.|ipotesi|supponiamo|poniamo)[^.\n]{0,80}?"
+                              r"(?<!\w)(?:%s)(?!\w)" % "|".join(sorted(scuola, key=len, reverse=True)), prima))
+    if riservato:
+        print("RIPRISTINATI: %d sostituzioni di %d nomi o dati" % (sum(conta.values()), len(conta)))
+    else:
+        print("RIPRISTINATI: " + (", ".join("%s ×%d" % kv for kv in sorted(conta.items())) or "nessuno"))
     if rimasti:
         print("NOTA: segnaposto senza corrispondenza nella tabella (restano nel testo): " + ", ".join(rimasti))
+    if estranei:
+        print("NOTA: pseudonimi che la tabella non conosce (inventati o usati in senso generico, restano): "
+              + ", ".join(estranei))
+    if generici:
+        print("ATTENZIONE: %d punti usano nomi di scuola in un esempio («ad esempio», «ipotesi»): controlla che lì "
+              "il ripristino non abbia messo un nome vero dove la risposta parlava in astratto." % generici)
     print("FILE: " + os.path.basename(dest))
     print("ESITO: RIPRISTINO COMPLETATO")
 
