@@ -66,6 +66,12 @@ e verifica delle citazioni, senza cambiare automaticamente la rete.
    permesso già dato. Per budget incerto, documenti lunghi o più lotti apri
    [contesto.md](references/contesto.md). Non promettere lettura integrale dopo
    una selezione o una compressione automatica non verificata.
+   **Eccezione — pseudonimizzare prima:** se l'utente chiede di togliere i nomi
+   prima dell'analisi, o i dati non possono arrivare in chiaro a un modello in
+   cloud, non portare il testo nel contesto: converti e salva su file, crea il
+   `.pagine.md` con `scripts/export_page_references.py` e passa il file alla
+   skill `anonimizza` (sua guida `references/catena-docling.md`). Analizza solo
+   il file `_ANON`; verifica le citazioni sull'originale dopo il ripristino.
 
 ## Supporto e forma delle citazioni
 
