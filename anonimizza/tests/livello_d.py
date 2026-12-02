@@ -22,10 +22,11 @@ import genera_corpus  # noqa: E402
 import valutazione as V  # noqa: E402
 
 
-def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, timeout=300, semi=None):
+def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, timeout=300, semi=None,
+           secondo=False):
     M = V.carica_motore()
     suff = {"docx": ".docx", "md": ".md", "pagine.md": ".pagine.md"}[formato]
-    misure, righe = [], []
+    misure, righe, misure1, allarmi = [], [], [], {"segnalati": 0, "falsi": 0, "esempi_falsi": []}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         genera_corpus.genera(d / "c", insieme, semi)
@@ -53,10 +54,42 @@ def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, t
                 righe.append((gold["id"], (esito or ["?"])[-1], t_cl))
                 continue
             m = V.misura(gold, prodotto)
+            if secondo:   # secondo passaggio: il modello rilegge l'_ANON; i residui segnalati diventano segnaposto
+                misure1.append(m)
+                t0 = time.time()
+                try:
+                    res = M.ricontrolla(str(prodotto), url, modello=modello, timeout=timeout, stampa=False)
+                except M.ErroreClassifica as e:
+                    res = []
+                    righe.append((gold["id"], "secondo passaggio fermato: %s" % e, 0))
+                menzioni = [x for e in gold["entita"] for x in V.menzioni_attese(e, formato)]
+                for t, _tipo in res:
+                    allarmi["segnalati"] += 1
+                    if not any(t in x or x in t for x in menzioni):
+                        allarmi["falsi"] += 1
+                        if len(allarmi["esempi_falsi"]) < 40:
+                            allarmi["esempi_falsi"].append(t)
+                dati2 = json.loads(Path(dati).read_text(encoding="utf-8")) if isinstance(dati, (str, Path)) \
+                    else json.loads(json.dumps(dati))
+                dati2.setdefault("altri", [])
+                dati2["altri"] += [{"testo": t, "segnaposto": "[dato riservato]"} for t, _ in res]
+                for f in out.glob("*"):
+                    f.unlink()
+                _, rap_a = V.esegui_silenzioso(M.anonimizza, str(src), dati2, nome_file=src.name, uscita=str(out),
+                                               riservato=True)
+                esito = [r for r in rap_a.splitlines() if r.startswith("ESITO")]
+                prodotto = next(iter(sorted(out.glob("*_ANON*"))), None)
+                t_cl += time.time() - t0
+                if not prodotto:
+                    righe.append((gold["id"], "dopo il secondo passaggio: " + (esito or ["?"])[-1], t_cl))
+                    continue
+                m = V.misura(gold, prodotto)
             misure.append(m)
             prot = sum(e["protetta"] for e in m["entita"])
             righe.append((gold["id"], "%d/%d entità protette, %s" % (prot, len(m["entita"]), (esito or ["?"])[-1]),
                           t_cl))
+    if secondo:
+        return V.riassumi(misure), righe, V.riassumi(misure1), allarmi
     return V.riassumi(misure), righe
 
 
@@ -79,13 +112,25 @@ def main():
     ap.add_argument("--modello")
     ap.add_argument("--json")
     ap.add_argument("--timeout", type=int, default=300, help="secondi massimi per chiamata al modello")
+    ap.add_argument("--secondo-passaggio", action="store_true",
+                    help="dopo la pseudonimizzazione il modello rilegge il file e segnala i residui")
     ns = ap.parse_args()
     url = os.environ.get("ANONIMIZZA_LLM_URL")
     if not url:
         print("Imposta ANONIMIZZA_LLM_URL (server locale compatibile OpenAI).")
         return 2
-    agg, righe = esegui(url, ns.documenti, ns.formato, ns.insieme, ns.modello, timeout=ns.timeout,
-                       semi=leggi_semi(ns.semi))
+    ris = esegui(url, ns.documenti, ns.formato, ns.insieme, ns.modello, timeout=ns.timeout,
+                 semi=leggi_semi(ns.semi), secondo=ns.secondo_passaggio)
+    agg, righe = ris[0], ris[1]
+    if ns.secondo_passaggio:
+        p1, allarmi = ris[2], ris[3]
+        print("SENZA SECONDO PASSAGGIO: %.1f%%  diretti %s  indiretti %s  negativi %d/%d" % (
+            100 * p1["richiamo_entita"], p1["per_classe"].get("diretto"), p1["per_classe"].get("indiretto"),
+            *p1["negativi"]))
+        print("SEGNALAZIONI DEL SECONDO PASSAGGIO: %d, di cui non corrispondenti a dati attesi: %d" % (
+            allarmi["segnalati"], allarmi["falsi"]))
+        for x in allarmi["esempi_falsi"]:
+            print("  falso allarme: " + x)
     for r in righe:
         print("%-28s %-60s %6.0f s" % r)
     cl = agg["per_classe"]
@@ -94,7 +139,10 @@ def main():
     for r in agg["residui"]:
         print("  residuo: " + r)
     if ns.json:
-        Path(ns.json).write_text(json.dumps({"aggregato": agg, "documenti": righe}, ensure_ascii=False, indent=1),
+        Path(ns.json).write_text(json.dumps({"aggregato": agg, "documenti": righe,
+                                             "senza_secondo": ris[2] if ns.secondo_passaggio else None,
+                                             "allarmi": ris[3] if ns.secondo_passaggio else None},
+                                            ensure_ascii=False, indent=1),
                                  encoding="utf-8")
     return 0
 
