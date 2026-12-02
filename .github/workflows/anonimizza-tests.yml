@@ -1,0 +1,35 @@
+name: anonimizza
+
+# Offline tests of the anonimizza skill (levels A, B and C on the synthetic corpus)
+# on Windows, Linux and macOS. No model, no network, no secrets.
+on:
+  push:
+    paths:
+      - 'anonimizza/**'
+      - '.github/workflows/anonimizza-tests.yml'
+  pull_request:
+    paths:
+      - 'anonimizza/**'
+      - '.github/workflows/anonimizza-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.10', '3.13']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run offline tests
+        env:
+          PYTHONUTF8: '1'
+        run: python -B -m unittest discover -s anonimizza/tests -v
