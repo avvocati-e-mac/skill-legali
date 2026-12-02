@@ -144,7 +144,7 @@ PROV = r"(?:\s*\(\s*[A-Z]{2}\s*\))?"
 MESI = "gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre"
 DATA = rf"(?:\d{{1,2}}\s*[./-]\s*\d{{1,2}}\s*[./-]\s*\d{{2,4}}|\d{{1,2}}\s*[°º]?\s+(?i:{MESI})\s+\d{{4}})"
 TOKV = rf"(?:{COMW}|\d+[°ª]?|{PART}|d[aei]gli|dell[aeo]|delle|alla|alle|agli|ai|e|San|Santa|Santo|S\.|Sant['’])"
-NOMEP_TOK = rf"(?:{CAPW}|{UPW})"
+NOMEP_TOK = rf"(?:{UPW}|{CAPW})"
 PARTN = r"(?:De|Di|Da|Del|Della|Dello|Dal|Lo|La|Li|Le|Van|Von|Mac|DE|DI|DA|DEL|DELLA|LO|LA|LI)"
 NOMEP = rf"{NOMEP_TOK}(?:\s+(?:{PARTN}\s+)?{NOMEP_TOK}){{0,3}}"
 TITOLO = (r"(?<!\w)(?i:sig\.(?:ra|na)?|sigg\.|signor[ae]?|avv\.(?:to|ssa)?|avvocat[oa]|dott\.(?:ssa)?|"
@@ -247,7 +247,68 @@ RIFERIMENTI += [
          r"patente(?:\s+di\s+guida)?|documento\s+di\s+(?:identit[àa]|riconoscimento)", "documento", False),
     _rif(r"conto\s+corrente|c/c|conto", "conto corrente", False),
 ]
-RILEVATORI[3:3] = RIFERIMENTI   # prima di P.IVA e telefono: a parità di testo vince il riferimento
+RILEVATORI[3:3] = RIFERIMENTI
+
+# moduli: «Luogo di nascita: Brescia», «| CAP: | 09123 |» (adattato dalle etichette dei moduli di Anonimator)
+ETICHETTE = [
+    (r"data\s+di\s+nascita|nat[oa]\s+il", "[data]"),
+    (r"luogo\s+di\s+nascita|comune\s+di\s+nascita|nat[oa]\s+a", "[comune]"),
+    (r"comune(?:\s+di\s+residenza)?|citt[àa]|residenza|localit[àa]", "[comune]"),
+    (r"c\.?a\.?p\.?", "[cap]"),
+    (r"indirizzo|domicilio|via", "[indirizzo]"),
+    (r"passaporto|patente(?:\s+di\s+guida)?|carta\s+d['’]\s?identit[àa]|documento(?:\s+di\s+identit[àa])?",
+     "[documento]"),
+    (r"telefono|tel|cellulare|cell", "[telefono]"),
+]
+_ETICHETTA = "|".join("(?P<e%d>%s)" % (i, e) for i, (e, _) in enumerate(ETICHETTE))
+CAMPO_RIGA = re.compile(r"(?im)(?:^|\|)[ \t]*(?:" + _ETICHETTA + r")[ \t]*(?:n\.|n°|nr\.)?[ \t]*:[ \t]*\|?[ \t]*(?:\n[ \t]*)?"
+                        r"([^|\n:]{1,60}?)[ \t]*(?=\||$)")
+CAMPO_SOLO = re.compile(r"(?i)^\s*(?:" + _ETICHETTA + r")\s*(?:n\.|n°|nr\.)?\s*:\s*$")
+
+
+def _segnaposto_etichetta(m):
+    for i, (_, seg) in enumerate(ETICHETTE):
+        if m.group("e%d" % i):
+            return seg
+    return "[dato identificativo]"
+
+
+OCR_CONFUSIONI = str.maketrans({"0": "o", "1": "i", "l": "i", "|": "i", "5": "s", "8": "b", "6": "g"})
+
+
+def _chiave_ocr(w):
+    return w.lower().replace("rn", "m").replace("vv", "w").translate(OCR_CONFUSIONI)
+
+
+def varianti_ocr(testo, persone):
+    """Parole del testo che differiscono da un nome classificato solo per le tipiche confusioni dell'OCR
+    («Gall0», «Orlandl», «Rossl»). Restituisce [(variante, fittizio, nome corretto)]."""
+    chiavi = {}
+    for p in persone:
+        for w in (p.get("cognome", ""), p.get("originale", "").split()[0] if p.get("originale") else ""):
+            if len(w) >= 4:
+                chiavi.setdefault(_chiave_ocr(w), (p["fittizio"], w))
+    out, visti = [], set()
+    for m in re.finditer(r"(?<![\w])[A-ZÀ-Ý][\wÀ-ÿ|]{3,}", testo):
+        w = m.group(0)
+        k = _chiave_ocr(w)
+        if k in chiavi and w != chiavi[k][1] and w.lower() != chiavi[k][1].lower() and w not in visti:
+            visti.add(w)
+            out.append((w, chiavi[k][0], chiavi[k][1]))
+    return out
+
+
+def campi_etichettati(testi):
+    """Valori dei moduli la cui etichetta sta in un segmento a parte (cella di tabella Word):
+    «Luogo di nascita:» | «Brescia». Restituisce {testo del valore: segnaposto}."""
+    out = {}
+    for i, (_, t) in enumerate(testi[:-1]):
+        m = CAMPO_SOLO.match(t)
+        if m:
+            v = testi[i + 1][1].strip()
+            if 0 < len(v) <= 60 and not CAMPO_SOLO.match(v):
+                out[v] = _segnaposto_etichetta(m)
+    return out   # prima di P.IVA e telefono: a parità di testo vince il riferimento
 
 # prima di un numero di sentenza: se c'è un'autorità, è giurisprudenza o prassi pubblica e resta
 GIUR = re.compile(r"(?i)(?<!\w)(?:cass\.?|cassazione|corte|cons\.\s*st\.?|consiglio\s+di\s+stato|c\.\s?cost\.?|"
@@ -262,6 +323,10 @@ CANDIDATI_PERSONA = [
        rf"sottoscritt[oa]|amministrat(?:ore|rice)\s+unic[oa])\s*,?\s*(?:{TITOLO}\s*)?({NOMEP})"),
     _c(rf"(?<!\w)({NOMEP})\s*,?\s*(?=(?i:nat[oa]|nati|nate)\s+(?i:a|il|in)(?!\w))"),
     _c(rf"(?<!\w)(?i:contro|nei\s+confronti\s+di|c/)\s+(?:{TITOLO}\s*)?({NOMEP})"),
+    # etichette dei moduli (da Anonimator): «Dipendente: FERRARA LAURA», «Firmato da: …»
+    _c(rf"(?<!\w)(?i:dipendente|lavorat(?:ore|rice)|firmato\s+da|cognome\s+e\s+nome|nome\s+e\s+cognome|"
+       rf"richiedente|mandante|assistit[oa]|ricorrente|resistente|conduttore|locatore|intestatari[oa]|"
+       rf"dichiarante|paziente|periziand[oa])\s*:\s*(?:{TITOLO}\s*)?({NOMEP})"),
 ]
 CANDIDATO_SOCIETA = _c(rf"((?:{NOMEP_TOK}|&)(?:[\s-]+(?:{NOMEP_TOK}|&|e|di|\d+|[{MIN}]{{3,}})){{0,4}})[\s,]+"
                        rf"{FORMA_SOC}(?!\w)")
@@ -362,6 +427,10 @@ def _valida(tipo, m, testo):
 def rileva(testo):
     """Trova i dati da sostituire con segnaposto. Restituisce [(start, end, segnaposto, originale)]."""
     trovati = []
+    for m in CAMPO_RIGA.finditer(testo):
+        v = m.group(m.lastindex)
+        if v and v.strip() and not v.strip().startswith("["):
+            trovati.append((m.start(m.lastindex), m.end(m.lastindex), _segnaposto_etichetta(m), v))
     # mai dentro un segnaposto già messo: «[protocollo 3]» non è un nuovo protocollo n. 3
     segnaposti = [m.span() for m in re.finditer(r"\[[^\[\]\n]{1,45}\]", testo)]
     for nome, rx, gruppi, val in RILEVATORI:
@@ -1192,7 +1261,8 @@ URL_RX = re.compile(r"(?i)(?<![\w@])(?:https?://|www\.)[^\s<>()\[\]\"'«»]+|(?<
 
 
 class _Sostitutore:
-    def __init__(self, coppie, con_rilevatori=True, segnaposto_precedenti=()):
+    def __init__(self, coppie, con_rilevatori=True, segnaposto_precedenti=(), campi=None):
+        self.campi = campi or {}
         self.coppie = coppie
         self.mappa = {}
         pats = []
@@ -1242,6 +1312,10 @@ class _Sostitutore:
                     cand.append((m.start(), m.end(), f, m.group(0)))
         if self.ril:
             cand += [(s, e, seg, o) for s, e, seg, o in rileva(t)]
+            v = t.strip()
+            if v in self.campi:
+                a = t.index(v)
+                cand.append((a, a + len(v), self.campi[v], v))
             for m in URL_RX.finditer(t):
                 compatto = re.sub(r"[^a-z0-9]", "", m.group(0).lower())
                 if any(k and k in compatto for k in self.chiavi_url):
@@ -1427,7 +1501,11 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
     DATI = dict(DATI)
     DATI["altri"] = [x for x in (DATI.get("altri", []) or []) if _norm(x.get("testo", "")).lower() not in auto]
     coppie, tab_p, tab_s, tab_a, ripr, note_p = _prepara(DATI, testo_doc, dubbi, stile=stile, precedente=precedente)
-    sost = _Sostitutore(coppie, segnaposto_precedenti=precedente.get("segnaposto", []))
+    for w, f, giusto in varianti_ocr(testo_doc, tab_p):
+        coppie.append((w, f))
+        note_p.append("«%s» sembra «%s» letto male dall'OCR: sostituito con «%s», controlla" % (w, giusto, f))
+    sost = _Sostitutore(coppie, segnaposto_precedenti=precedente.get("segnaposto", []),
+                        campi=campi_etichettati(testi))
     doc.sostituisci(sost)
 
     nome_orig = os.path.basename(nome_file or percorso)
