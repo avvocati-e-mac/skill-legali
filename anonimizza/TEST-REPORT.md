@@ -6,18 +6,24 @@ Data: 2 dicembre 2026. Branch `feat/anonimizza`, non pubblicato su main.
 
 ```bash
 python3 -B -m unittest discover -s anonimizza/tests -v          # livelli A, B, C (offline)
-python3 -B anonimizza/tests/misura.py --residui                  # tabella qui sotto
+python3 -B anonimizza/tests/misura.py --semi 1-190 --residui     # tabella qui sotto (190 documenti)
+ANONIMIZZA_LLM_URL=http://127.0.0.1:PORTA/v1 python3 -B anonimizza/tests/livello_d.py --semi 1-19 --documenti 19 [--timeout 1800]
+python3 -B anonimizza/tests/test_red_team.py --riepilogo        # casi del red team alla cieca
+python3 -B anonimizza/tests/ai4privacy.py scarica|misura CARTELLA # prova esterna, dati fuori dal repository
 python3 -B anonimizza/tests/misura.py --motore VECCHIO_MOTORE.py # confronto con un'altra versione
 ```
 
 Il corpus è inventato: nessuna persona, società o pratica reale. Lo crea `tests/corpus/genera_corpus.py`
-con semi fissi, sempre identico byte per byte. Comprende 9 documenti di sviluppo, ciascuno in tre formati:
+con semi fissi, sempre identico byte per byte. Comprende 19 modelli di atto di sviluppo (190 documenti con dieci identità
+diverse ciascuno: citazione, ricorso, locazione, verbale, perizia, PEC, sentenza, procura, decreto ingiuntivo, comparsa,
+querela, precetto, assemblea condominiale, contratto di lavoro, email, scansione OCR sporca, CTU, separazione…),
+ciascuno in tre formati:
 
 - `.docx` costruito a mano, con nomi spezzati su più frammenti, revisioni, commenti, note, intestazioni e metadati;
 - `.md` semplice;
 - `.pagine.md` nello stile della skill Docling.
 
-Altri 4 documenti formano l'**insieme di verifica**: non si usano per mettere a punto il motore e si misurano solo alla fine.
+Altri 10 modelli, scritti in parte da un agente che non vedeva il motore, formano l'**insieme di verifica**: non si usano per mettere a punto il motore e si misurano solo alla fine.
 
 ## Cosa si misura
 
@@ -31,9 +37,10 @@ Altri 4 documenti formano l'**insieme di verifica**: non si usano per mettere a 
 |---|---|---|---|---|---|---|
 | v1.9 originale | docx | 83,1% | 129/152 | 9/14 | 40/40 | 76,7% |
 | v1.9 originale | .md / .pagine.md | non gestiti | — | — | — | — |
-| 2.0-dev | docx | **100%** | 152/152 | 14/14 | 40/40 | 96,6% |
-| 2.0-dev | .pagine.md | **100%** | 143/143 | 14/14 | 40/40 | 92,2% |
-| 2.0-dev | .md | **100%** | 143/143 | 14/14 | 40/40 | 93,8% |
+| 2.0-dev, 9 documenti | docx | 100% | 152/152 | 14/14 | 40/40 | 96,6% |
+| 2.0-dev, 190 documenti | docx | **100%** | 3720/3720 | 750/750 | 1020/1020 | 94,0% |
+| 2.0-dev, 190 documenti | .pagine.md | **100%** | 3530/3530 | 750/750 | 1020/1020 | 92,5% |
+| 2.0-dev, 190 documenti | .md | **100%** | 3530/3530 | 750/750 | 1020/1020 | 92,5% |
 
 Cosa sfuggiva alla v1.9 nel docx: URL e profili (0/11), conti correnti (0/3), comuni (1/5), documenti d'identità (3/6), date di nascita, CAP e alcune persone.
 
@@ -46,9 +53,33 @@ I correttivi che hanno chiuso le ultime lacune emerse dal corpus sono quattro:
 
 `tests/test_soglie.py` blocca questi valori: una modifica che li abbassa fa fallire i test.
 
+## Livello D — modello locale vero (19 tipi di atto, docx)
+
+| Modello | Completati | Richiamo per entità | Diretti | Negativi | Tempo per documento |
+|---|---|---|---|---|---|
+| Qwen3.6-35B-A3B UD-Q3_K_XL (llama-server) | 19/19 | 97,3% | 370/372 | 101/102 | 20–68 s |
+| ds4 Qwen3.8-Flash-Next Q2 (SSD streaming), attesa 5 min | 16/19 | ~97% sui completati | — | 84/85 | 90–234 s |
+
+Prove eseguite prima delle ultime correzioni del motore: 8 dei 12 residui di Qwen erano numeri di pratica interni
+(«2024/0062-MO»), ora riconosciuti da una regola fissa. Gli altri: «G. Ferrara», «Padova» (cognome che è anche città),
+«Rodari», «Responsabile del reparto fonderia». Il modello consigliato resta Qwen 35B A3B; ds4 solo come secondo parere.
+
+## Red team alla cieca
+
+28 casi di pseudonimizzazione e 2 di ripristino, scritti da un agente che non vedeva il motore (`tests/red_team/casi.py`):
+tutti superati tranne «v. Roma 7», lasciato aperto perché «v.» vale anche «vedi» («v. Cass.»).
+
+## Prova esterna — ai4privacy (1000 frasi italiane, persone date come da classificatore perfetto)
+
+Nomi 99,7%, cognomi 100%, email 97,9%, carte d'identità e passaporti 100%, codici fiscali e partite IVA 81,8%,
+telefoni 87,0%, totale 68,3%. Restano per scelta date (12%), orari, città citate senza contesto (8%) e titoli: in un atto
+servono e il motore li sostituisce solo con un contesto («nato a…», «residente in…», etichette). Le carte di pagamento
+della raccolta sono numeri casuali che non superano il controllo di Luhn e restano in chiaro (6%). Frasi brevi, generiche
+e in parte svizzere: misurano le regole su testi scritti da altri, non il flusso sugli atti.
+
 ## Limiti — leggere prima di fidarsi dei numeri
 
-1. **Il 100% del livello B non significa «documento anonimo».** Vale solo se il modello classifica tutto bene; il livello D, con un modello locale vero, non è ancora stato eseguito.
+1. **Il 100% del livello B non significa «documento anonimo».** Vale solo se il modello classifica tutto bene; con Qwen locale il richiamo scende intorno al 97%.
 2. **Il corpus è stato scritto conoscendo i difetti del motore.** L'insieme di verifica e il red team finale «alla cieca» servono a misurare quanto i numeri reggono su casi nuovi.
 3. **La copertura resta sotto il 100%.** L'analisi non propone ancora da sola:
    - sigle di società come «E.C. Costruzioni», «T.I. Impianti»;
@@ -62,6 +93,6 @@ I correttivi che hanno chiuso le ultime lacune emerse dal corpus sono quattro:
 ## Ancora da misurare
 
 - Insieme di verifica (alla fine della messa a punto).
-- Livello D: classificazione con un modello locale (Qwen 3.6 35B A3B, Gemma 4 26B A4B), solo con il consenso di Filippo perché il Mac è carico.
+- Livello D ripetuto con il motore attuale, e ds4 con attesa lunga (in corso).
 - Livello E: giro completo con ripristino; confronto tra gli stili «scuola» e «codici».
 - Livello F: tentativo di reidentificazione.
