@@ -175,7 +175,7 @@ RILEVATORI = [
     ("cf_etichetta", _c(r"(?i:c\.\s?f\.|codice\s+fiscale|cod\.\s?fisc\.)[\s:.n°]*([A-Za-z0-9]{16})(?![A-Za-z0-9])"),
      [(1, "[codice fiscale]")], "cf_rumore"),
     # «documento YN18027Ub»: codice misto lettere e cifre subito dopo «documento»
-    ("documento_codice", _c(r"(?i:documento|doc\.\s?id\.?)\s*(?:n\.|nr\.|n°)?\s*:?\s*([A-Za-z]{1,3}\d{5,9}[A-Za-z]{0,3})(?![\w])"),
+    ("documento_codice", _c(r"(?i:documento|doc\.\s?id\.?)\s*(?:n\.|nr\.|n°)?\s*:?\s*((?=[A-Za-z0-9]{7,11}(?![\w]))[A-Za-z]{1,3}(?=(?:[A-Za-z]*\d){4})\d[\dA-Za-z]{3,9})(?![\w])"),
      [(1, "[documento]")], None),
     ("piva_etichetta", _c(r"(?i:p\.?\s?iva|partita\s+iva|c\.?\s?f\.?|codice\s+fiscale)[\s:./n°-]*"
                           r"((?:IT\s?)?\d{11})(?!\d)"), [(1, "[P.IVA]")], None),
@@ -183,6 +183,8 @@ RILEVATORI = [
     ("rg", _c(r"(?<!\w)(?i:n\.?\s?r\.?\s?g\.?|r\.?\s?g\.?(?:\s?n\.)?|ruolo\s+generale)(?:\s*(?i:n\.|nr\.|n°|num\.))?"
               r"\s*(\d+\s*/\s*\d{2,4})(?!\d)"), [(1, "[numero R.G.]")], None),
     # sigla DOPO il numero: «n. 1234/2022 RG», «3456/21 RGNR», «789/22 RG GIP», «99/2023 V.G.», «1234/2022/R.G.»
+    # numero di pratica interno dello studio: «2024/0062-MO», «(pratica 2023/0574-VR)»
+    ("pratica_studio", _c(r"(?<![\w/.\-])((?:19|20)\d\d/\d{2,6}-[A-Z]{1,4})(?![\w/\-])"), [(1, "[pratica]")], None),
     ("rg_dopo", _c(r"(?<![\w/])(\d{1,7}\s*/\s*\d{2,4})(?=\s*/?\s*(?i:r\.?\s?g\.?\s?(?:n\.?\s?r\.?|e\.?|a\.?\s?c\.?|"
                    r"l\.?|gip|gup|dib\.?)?|rgnr|rge|v\.\s?g\.|vg|r\.?\s?f\.?)(?![\w]))"), [(1, "[numero R.G.]")], None),
     ("data_nascita", _c(rf"(?i:nat[oa]|nati|nate)(?:\s+(?i:a|in)\s+{COMUNE}{PROV})?\s*,?\s*"
@@ -289,6 +291,7 @@ ETICHETTE = [
     (r"passaporto|patente(?:\s+di\s+guida)?|carta\s+d['’]\s?identit[àa]|documento(?:\s+di\s+identit[àa])?|"
      r"permesso\s+di\s+soggiorno|carta\s+di\s+soggiorno", "[documento]"),
     (r"tessera\s+sanitaria", "[tessera]"),
+    (r"matricola|matr\.", "[matricola]"),
     (r"telefono|tel|cellulare|cell", "[telefono]"),
 ]
 _ETICHETTA = "|".join("(?P<e%d>%s)" % (i, e) for i, (e, _) in enumerate(ETICHETTE))
@@ -484,6 +487,8 @@ def _valida(tipo, m, testo):
         return None if GIUR.search(testo[max(0, s - 70):s]) else (s, e)
     if tipo == "cap":
         prima = m.group(2).split()[0]
+        if s > 0 and testo[s - 1] in "-/_.#":
+            return None   # «M-61262 La»: parte di un codice, non CAP e comune
         if prima.isupper() and len(prima) <= 4 or re.search(r"(?i)\babi\s*$", testo[max(0, s - 6):s]):
             return None   # «ABI 05428 CAB 11101»: coordinate bancarie, non CAP e comune
         com = prima.lower().strip("'’")
@@ -563,7 +568,20 @@ def rileva(testo):
     for s, e, seg, o in codici_irregolari(testo):
         if not any(s < pe and e > ps for ps, pe in segnaposti):
             trovati.append((s, e, seg, o))
+    # «Contrada dei Gelsi 75, Napoli.»: la città scritta subito dopo un indirizzo senza CAP
+    for s0, e0, seg, _ in list(trovati):
+        if seg != "[indirizzo]":
+            continue
+        m = CITTA_DOPO_INDIRIZZO.match(testo, e0)
+        # le città sono tra le PAROLE_NOTE (non sono persone): qui si esclude solo l'inizio di una frase
+        if m and m.group(1).split()[0].lower() not in INIZIO_FRASE_COMUNI and not SEDE_UFFICIO.match(m.group(1)) \
+                and not re.match(r"(?i)(?:cass|cfr|art|artt|trib|app|sez|civ|pen|cost|doc|all|pag|ved|vedi)$",
+                                 m.group(1).split()[0]):
+            trovati.append((m.start(1), m.end(1), "[comune]", m.group(1)))
     return trovati
+
+
+CITTA_DOPO_INDIRIZZO = re.compile(r"\s*,\s*([A-ZÀ-Ý][a-zà-ÿ'’]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ'’]+){0,2})(?=\s*(?:[.;:)\n]|,|\(|$))")
 
 
 _CF_DISPARI = dict(zip("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -1475,6 +1493,12 @@ URL_RX = re.compile(r"(?i)(?<![\w@])(?:https?://|www\.)[^\s<>()\[\]\"'«»]+|(?<
                     r"(?:it|com|eu|net|org|me)/[^\s<>()\[\]\"'«»]+")
 
 
+SEDE_UFFICIO = re.compile(
+    r"(?:Tribunale(?:\s+per\s+i\s+[Mm]inorenni|\s+di\s+[Ss]orveglianza)?|Corte\s+d['’]\s?[Aa]ppello|"
+    r"Corte\s+di\s+[Aa]ppello|Corte\s+d['’]\s?[Aa]ssise|Procura\s+della\s+Repubblica(?:\s+presso\s+il\s+Tribunale)?|"
+    r"Giudice\s+di\s+[Pp]ace|Ufficio\s+del\s+Giudice\s+di\s+[Pp]ace|T\.\s?A\.\s?R\.|TAR|Tar|Foro|"
+    r"Ordine\s+degli\s+Avvocati|Questura|Prefettura|Agenzia\s+delle\s+[Ee]ntrate)"
+    r"(?:\s+(?:di|del|della|dell['’]|per\s+(?:il|la)))?\s+([A-ZÀ-Ý][\w'’]+(?:\s+[A-ZÀ-Ý][\w'’]+)?)")
 TOKEN_COMPOSTO = re.compile(r"(?<![\w@#.])[#@]?[A-Za-zÀ-ÿ0-9](?:[\w.\-]*[A-Za-zÀ-ÿ0-9])?(?![\w@])")
 SEPARA_COMPOSTO = re.compile(r"[._\-#@]+|(?<=[a-zà-ÿ])(?=[A-ZÀ-Ý])|(?<=[A-Za-zÀ-ÿ])(?=\d)|(?<=\d)(?=[A-Za-zÀ-ÿ])")
 
@@ -1533,8 +1557,12 @@ class _Sostitutore:
 
     def __call__(self, t):
         cand = []
+        # «Tribunale di Padova»: la sede di un ufficio resta anche se Padova è il cognome di una parte
+        sedi = [m.span(1) for m in SEDE_UFFICIO.finditer(t)]
         if self.rx:
             for m in self.rx.finditer(t):
+                if any(a <= m.start() and m.end() <= b for a, b in sedi):
+                    continue
                 k = _norm(m.group(0))
                 f = self.mappa.get(k)
                 if f is None:  # «M.Rossi» senza spazio
@@ -1638,6 +1666,8 @@ def _controlli(percorso_out, coppie, ignora, fittizi):
                 errori.append("XML non valido in %s: %s" % (n, e))
     testi = doc.testi()
     grezzo = doc.testo_grezzo()
+    # le sedi d'ufficio lasciate di proposito («Tribunale di Padova») non sono residui
+    grezzo = SEDE_UFFICIO.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + "·" * len(m.group(1)), grezzo)
     for o, _ in coppie:
         if o.startswith("["):
             continue
