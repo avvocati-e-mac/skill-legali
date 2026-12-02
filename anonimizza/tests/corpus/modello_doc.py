@@ -64,8 +64,12 @@ class Ent:
         elif self.categoria == "societa":
             d.update(nome=self.dati["nome"], forma=self.dati["forma"], menzioni=self.menzioni)
             d["dove"] = self.dove
+            if self.menzioni_md:
+                d["menzioni_md"] = self.menzioni_md
         else:
             d.update(menzioni=self.menzioni, dove=self.dove)
+            if self.menzioni_md:
+                d["menzioni_md"] = self.menzioni_md
         return d
 
 

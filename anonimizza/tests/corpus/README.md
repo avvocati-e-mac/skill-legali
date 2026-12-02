@@ -7,9 +7,19 @@ Hanno solo la forma corretta (cifre di controllo valide). Sono reali soltanto le
 
 ## Contenuto
 
-- `sviluppo`: 9 documenti (citazione, ricorso lavoro, locazione, verbale, perizia, diffida PEC,
-  sentenza, modulo di procura, documento misto difficile).
-- `verifica`: 4 documenti di stile diverso, per la verifica finale.
+- `sviluppo`: 19 documenti. I primi 9 (citazione, ricorso lavoro, locazione, verbale, perizia, diffida PEC,
+  sentenza, modulo di procura, documento misto difficile) e 10 aggiunti: ricorso monitorio con decreto
+  ingiuntivo, comparsa di costituzione e risposta, querela, atto di precetto e pignoramento presso terzi,
+  verbale di assemblea condominiale, contratto di lavoro subordinato, scambio di email informali
+  (con inoltri e citazioni), trascrizione OCR sporca di una scansione, relazione del CTU medico-legale,
+  ricorso per separazione con figli minori.
+- `verifica`: 10 documenti di stile diverso, per la verifica finale (decreto ingiuntivo, precetto, verbale di
+  conciliazione, relazione CTU, nota spese, capitoli di prova, chat, amministrazione di sostegno, verbale di
+  dibattimento a dialogo, cessione di quote).
+- I documenti nuovi coprono forme irregolari: codici fiscali e IBAN con spazi o in minuscolo, telefoni in molte
+  forme (anche esteri), date di nascita in formati diversi, numeri di ruolo con sigla prima o dopo, indirizzi senza
+  via o con "c/o", nomi stranieri, con particelle o uguali a parole comuni o a città, nomi di battesimo e
+  soprannomi, e testi con danni da OCR (anche sui dati, registrati in `menzioni_md`).
 
 Per ogni documento: `<id>.docx`, `<id>.pagine.md` (formato di `export_page_references.py`, righe a 72 colonne),
 `<id>.md` (markdown semplice) e `<id>.gold.json`.

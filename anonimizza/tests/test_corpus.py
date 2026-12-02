@@ -81,9 +81,11 @@ class TestCorpus(unittest.TestCase):
         return out
 
     def test_numero_documenti(self):
-        self.assertEqual(len(self.golds("sviluppo")), 9)
+        for ins in INSIEMI:
+            self.assertEqual(len(self.golds(ins)), len(genera_corpus._modelli(ins)[1]))
+        self.assertEqual(len(self.golds("sviluppo")), 19)
         if "verifica" in INSIEMI:
-            self.assertEqual(len(self.golds("verifica")), 4)
+            self.assertEqual(len(self.golds("verifica")), 10)
 
     def test_determinismo(self):
         for ins in INSIEMI:
@@ -196,7 +198,7 @@ class TestCorpus(unittest.TestCase):
                     if e["categoria"] in verifiche:
                         visti.add(e["categoria"])
                         for m in e["menzioni"]:
-                            self.assertTrue(verifiche[e["categoria"]](m.replace(" ", "")), (g["id"], m))
+                            self.assertTrue(verifiche[e["categoria"]](m.replace(" ", "").upper()), (g["id"], m))
         self.assertEqual(visti, set(verifiche))
 
     def test_algoritmi_noti(self):
