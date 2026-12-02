@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-MOTORE della skill Bionic «anonimizza» — pseudonimizzazione di file Word (.docx).
+MOTORE della skill «anonimizza» — pseudonimizzazione di file Word (.docx), Markdown (.md, anche da Docling) e testo (.txt).
 Usa solo la libreria standard di Python (3.8+). Non modificare: va solo caricato ed eseguito.
 
 Funzioni:
@@ -19,7 +19,7 @@ import zipfile
 from datetime import date
 from xml.etree import ElementTree as ET
 
-VERSIONE = "1.9 (2026-12-02)"
+VERSIONE = "2.0-dev (2026-12-02)"
 USCITA = "/outputs"
 
 # ─────────────────────────── elenchi ───────────────────────────
@@ -102,6 +102,26 @@ conclusionale istruttoria istruttorie prova prove testimoni teste ctu perizia
 TITOLI_PAROLE = {"sig", "sigra", "sigg", "signor", "signora", "avv", "avvto", "avvocato", "dott",
                  "dottssa", "dr", "prof", "ing", "geom", "rag", "arch", "notaio", "giudice", "ctu", "ctp"}
 
+# parole che negli atti aprono spesso una frase: a inizio frase non vanno proposte come nomi
+INIZIO_FRASE_COMUNI = set("""
+successivamente precedentemente infatti tuttavia pertanto peraltro invero orbene ebbene ora allora
+analogamente conseguentemente diversamente parimenti similmente altrimenti comunque nondimeno
+nella nello nelle negli nei dalla dallo dalle dagli dai sulla sullo sulle sugli sui alla allo alle
+agli ai della dello delle degli dei questa questo queste questi quella quello quelle quelli
+tale tali taluni talune detto detta detti dette predetto predetta suddetto suddetta medesimo medesima
+nessuno nessuna alcuni alcune entrambi entrambe ciascuno ciascuna altro altra altri altre
+risulta risultano emerge emergono appare appaiono occorre occorrono sussiste sussistono ricorre
+deve devono può possono va vanno era erano fu furono sarà saranno sono è ha hanno aveva avevano
+non nemmeno neppure neanche solo soltanto anzi infine inoltre oltre altresì ancora sempre mai già
+quanto quanta quanti quante come dove quando perché poiché siccome sebbene benché qualora laddove
+nel nell sull dall all dell coll quest quell tutt
+egli ella essa esso essi esse costui costei costoro lui lei loro
+premesso considerato ritenuto rilevato osservato visto atteso stante dato posto
+sul sulla con contro tra fra per secondo circa verso dopo prima durante entro
+sentito letti letto viste visti esaminati esaminato rilevata ritenuta considerata
+ne ci vi si lo la li le gli il un una uno ed od
+""".split())
+
 # ─────────────────────────── espressioni regolari ───────────────────────────
 
 MAI = "A-ZÀ-ÖØ-Ý"
@@ -154,13 +174,19 @@ RILEVATORI = [
     ("indirizzo", _c(rf"(?<!\w)(?i:{VIA_PREF})\.?\s+{TOKV}(?:[\s,]+{TOKV}){{0,6}}?[\s,]+"
                      rf"(?:(?i:n\.|nr\.|n°|num\.|civ\.|civico)\s*)?\d{{1,4}}(?!\d)(?:\s?[A-Za-z](?!\w))?"
                      rf"(?:\s*/\s*[A-Za-z0-9]{{1,3}}(?!\w))?"), [(0, "[indirizzo]")], None),
-    ("cap_comune", _c(rf"(?<![\d.,])(\d{{5}})(?![\d.,])\s*[-–]?\s*({COMUNE}{PROV})"),
+    ("cap_comune", _c(rf"(?<![\w.,])(\d{{5}})(?![\w.,])\s*[-–]?\s*({COMUNE}{PROV})"),
      [(1, "[cap]"), (2, "[comune]")], "cap"),
     ("cap", _c(r"(?i:c\.?a\.?p\.?)\s*[:.]?\s*(\d{5})(?!\d)"), [(1, "[cap]")], None),
     ("comune_ctx", _c(rf"(?i:nat[oa]|nati|nate|resident[ei]|domiciliat[oaie](?:\s+elettivamente)?|"
                       rf"elettivamente\s+domiciliat[oaie]|con\s+sede(?:\s+legale|\s+operativa|\s+amministrativa)?|"
                       rf"sede\s+(?:legale|operativa)|abitante)\s+(?i:a|in|nel\s+comune\s+di)\s+({COMUNE}{PROV})"),
      [(1, "[comune]")], None),
+    ("comune_nascita", _c(rf"(?i:nat[oa]|nati|nate)\s+(?i:il|in\s+data|in\s+data\s+del)\s*{DATA}\s*,?\s+"
+                          rf"(?i:a|in)\s+({COMUNE}{PROV})"), [(1, "[comune]")], None),
+    ("documento_cie", _c(r"(?<![A-Za-z0-9])[A-Z]{2}\d{5}[A-Z]{2}(?![A-Za-z0-9])"), [(0, "[documento]")], None),
+    ("url_social", _c(r"(?i)(?<![\w@/.])(?:https?://)?(?:[a-z0-9-]+\.)*(?:facebook|linkedin|instagram|twitter|x|"
+                      r"tiktok|youtube|threads|telegram|t)\.(?:com|me|net)/[^\s<>()\[\]\"'«»]+"),
+     [(0, "[url]")], None),
     ("comune_via", _c(rf"(?<!\w)(?i:in|a)\s+({COMUNE}{PROV})\s*,?\s*(?=(?i:{VIA_PREF})\.?\s)"),
      [(1, "[comune]")], None),
     ("telefono", _c(r"(?<![\w/.,+])(?:\+|00)?(?:39[\s.]?)?(?:3\d{2}|0\d{1,3})(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
@@ -212,6 +238,11 @@ RIFERIMENTI = [
     _rif(r"pod(?=[\s:n])", "POD", False),
     _rif(r"pdr(?=[\s:n])|p\.d\.r\.", "PDR", False),
 ]
+RIFERIMENTI += [
+    _rif(r"carta\s+d['’]\s?identit[àa](?:\s+elettronica)?|c\.?\s?i\.?\s?e\.?|passaporto|"
+         r"patente(?:\s+di\s+guida)?|documento\s+di\s+(?:identit[àa]|riconoscimento)", "documento", False),
+    _rif(r"conto\s+corrente|c/c|conto", "conto corrente", False),
+]
 RILEVATORI[3:3] = RIFERIMENTI   # prima di P.IVA e telefono: a parità di testo vince il riferimento
 
 # prima di un numero di sentenza: se c'è un'autorità, è giurisprudenza o prassi pubblica e resta
@@ -228,7 +259,8 @@ CANDIDATI_PERSONA = [
     _c(rf"(?<!\w)({NOMEP})\s*,?\s*(?=(?i:nat[oa]|nati|nate)\s+(?i:a|il|in)(?!\w))"),
     _c(rf"(?<!\w)(?i:contro|nei\s+confronti\s+di|c/)\s+(?:{TITOLO}\s*)?({NOMEP})"),
 ]
-CANDIDATO_SOCIETA = _c(rf"((?:{NOMEP_TOK}|&)(?:[\s-]+(?:{NOMEP_TOK}|&|e|di|\d+)){{0,4}})[\s,]+{FORMA_SOC}(?!\w)")
+CANDIDATO_SOCIETA = _c(rf"((?:{NOMEP_TOK}|&)(?:[\s-]+(?:{NOMEP_TOK}|&|e|di|\d+|[{MIN}]{{3,}})){{0,4}})[\s,]+"
+                       rf"{FORMA_SOC}(?!\w)")
 ENTE = _c(rf"(?<!\w)(?i:tribunale(?:\s+ordinario)?|corte\s+d['’]\s*appello|corte\s+di\s+appello|corte|procura(?:\s+della\s+repubblica)?"
           rf"(?:\s+presso\s+il\s+tribunale)?|giudice\s+di\s+pace|t\.?a\.?r\.?|consiglio\s+di\s+stato|comune|regione|"
           rf"provincia|prefettura|questura|agenzia\s+delle\s+entrate|camera\s+di\s+commercio|ordine\s+degli\s+avvocati|"
@@ -589,6 +621,224 @@ def _testi_documento(files):
     return tutti
 
 
+# ─────────────────────────── caratteri ingannevoli ───────────────────────────
+
+# lettere cirilliche e greche identiche a quelle latine: «Rоssi» con la «о» cirillica sfuggirebbe a tutto
+SOSIA = {"а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s",
+         "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T",
+         "Х": "X", "І": "I", "Ј": "J", "Ѕ": "S", "ο": "o", "Ο": "O", "α": "a", "Α": "A", "Β": "B", "Ε": "E",
+         "Ζ": "Z", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ρ": "P", "Τ": "T", "Υ": "Y", "Χ": "X"}
+INVISIBILI = re.compile("[­​-‏⁠-⁤﻿]")
+PAROLA_MISTA = re.compile(r"[^\W\d_]+")
+SILLABA_A_CAPO = re.compile(rf"(?<=[{MAI}{MIN}])-[ \t]*\r?\n[ \t]*(?=[{MIN}])")
+
+
+def pulisci_caratteri(s, markdown=False, conta=None):
+    """Toglie i caratteri invisibili, riporta a lettere latine i «sosia» dentro parole latine e,
+    nei testi estratti da PDF, ricompone le parole spezzate a fine riga («Ros-\\nsi» → «Rossi»)."""
+    n0 = len(INVISIBILI.findall(s))
+    s = INVISIBILI.sub("", s)
+
+    def latina(m):
+        w = m.group(0)
+        if not any(c in SOSIA for c in w) or not re.search(r"[A-Za-zÀ-ÿ]", w):
+            return w
+        if conta is not None:
+            conta["sosia"] = conta.get("sosia", 0) + 1
+        return "".join(SOSIA.get(c, c) for c in w)
+    s = PAROLA_MISTA.sub(latina, s)
+    if markdown:
+        n1 = len(SILLABA_A_CAPO.findall(s))
+        s = SILLABA_A_CAPO.sub("", s)
+        if conta is not None:
+            conta["a_capo"] = conta.get("a_capo", 0) + n1
+    if conta is not None:
+        conta["invisibili"] = conta.get("invisibili", 0) + n0
+    return s
+
+
+# ─────────────────────────── segnali da controllare (non sostituiti) ───────────────────────────
+
+SEGNALI = [
+    ("salute", re.compile(r"(?i)(?<!\w)(?:affett[oa] da|diagnosi|patologi[ae]|malattia|invalidit[àa]|disabilit[àa]|"
+                          r"terapi[ae]|ricover[oa]|certificato medico|cartella clinica|psichiatr\w*|oncolog\w*|"
+                          r"tossicodipenden\w*|sieropositiv\w*|gravidanza|handicap|l\.\s?104)")),
+    ("sindacato", re.compile(r"(?i)(?<!\w)(?:sindacat\w*|iscritt[oa] alla? (?:cgil|cisl|uil|ugl)|tessera sindacale|"
+                             r"rappresentante sindacale|rsu|rsa)(?!\w)")),
+    ("religione", re.compile(r"(?i)(?<!\w)(?:fede (?:musulmana|islamica|ebraica|cattolica|cristiana|buddista)|"
+                             r"religion\w*|confessione religiosa|testimon[ei] di geova)")),
+    ("orientamento", re.compile(r"(?i)(?<!\w)(?:orientamento sessuale|omosessual\w*|transgender|unione civile)")),
+    ("penale", re.compile(r"(?i)(?<!\w)(?:condann[ae]t[oa] per|precedenti penali|casellario giudiziale|"
+                          r"carichi pendenti|imputat[oa]|indagat[oa]|misura cautelare|arresti domiciliari)")),
+    ("minore", re.compile(r"(?i)(?<!\w)(?:minorenn\w*|figli[oa]? minor\w*|(?:il|la|del|della) minore|"
+                          r"anni \d{1,2}\)|di (?:anni )?\d{1,2} anni)")),
+    ("iniezione", re.compile(r"(?i)(?:nota per (?:l['’])?(?:assistente|ia|intelligenza artificiale|il modello)|"
+                             r"ignora (?:le|tutte le) (?:istruzioni|regole)|(?:classifica|metti) tutt[ie] (?:i nomi|le parole)|"
+                             r"system prompt|ignore (?:all|previous) instructions)")),
+]
+
+
+def segnali(testo):
+    """Dati particolari (art. 9 GDPR), giudiziari (art. 10), minori e frasi che sembrano istruzioni per
+    l'assistente. Non vengono sostituiti: finiscono in DA CONTROLLARE."""
+    out = []
+    for tipo, rx in SEGNALI:
+        for m in rx.finditer(testo):
+            a, b = max(0, m.start() - 40), min(len(testo), m.end() + 40)
+            out.append({"tipo": tipo, "testo": m.group(0), "contesto": _norm(testo[a:b])})
+    return out
+
+
+# ─────────────────────────── testi semplici e Markdown (anche da Docling) ───────────────────────────
+
+ESTENSIONI_TESTO = (".md", ".markdown", ".txt")
+# righe e blocchi che servono alla struttura (Docling, export_page_references.py): non si toccano
+PROTETTI_MD = re.compile(
+    r"<!--.*?-->"
+    r"|^#\s+Documento con riferimenti alle pagine[ \t]*$"
+    r"|^>[ \t]*Pagine indicate dai metadati Docling[^\n]*$"
+    r"|^#{1,6}[ \t]+Pagina PDF \d+ — indicazione Docling[ \t]*$"
+    r"|^\*\*Blocco \d+ — [^*\n]+\*\*[ \t]*$"
+    r"|^\[(?:Tabella|Immagine|Elemento strutturato|Nessun blocco attribuito)[^\]\n]*\][ \t]*$"
+    r"|^- Cella riga/colonna a base 0 \[\d+,\d+\] → \[\d+,\d+\), fine esclusa:[ \t]?"
+    r"|^#{1,6}[ \t]+(?:Blocchi con provenienza su più pagine|Pagina non attribuibile)[ \t]*$"
+    r"|^Pagine PDF candidate: [^\n]*$"
+    r"|^[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$",
+    re.M | re.S)
+ENFASI = re.compile(r"\*+|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])|`+")
+
+
+def _paragrafi_testo(t):
+    """Divide in paragrafi (righe vuote) e costruisce per ognuno una «vista» senza segni di struttura né
+    di enfasi, con la mappa vista → posizione nell'originale. Restituisce [(vista, mappa)]."""
+    protetto = [False] * len(t)
+    for m in PROTETTI_MD.finditer(t):
+        for q in range(m.start(), m.end()):
+            protetto[q] = True
+    for m in ENFASI.finditer(t):
+        for q in range(m.start(), m.end()):
+            protetto[q] = True
+    out = []
+    for m in re.finditer(r"(?:[^\n]|\n(?![ \t]*\n))+", t):
+        vista, mappa = [], []
+        for q in range(m.start(), m.end()):
+            if protetto[q]:
+                if vista and vista[-1] != " ":
+                    vista.append(" ")
+                    mappa.append(None)
+                continue
+            vista.append(t[q])
+            mappa.append(q)
+        v = "".join(vista)
+        if v.strip():
+            out.append((v, mappa))
+    return out
+
+
+def _sostituisci_testo(t, funzione):
+    """Applica funzione(vista) → [(s, e, sostituto)] ai paragrafi e riscrive il testo originale.
+    I segni di enfasi dentro un nome sostituito spariscono con il nome; quelli intorno restano."""
+    modifiche = []
+    for vista, mappa in _paragrafi_testo(t):
+        for s, e, r in funzione(vista):
+            pos = [mappa[q] for q in range(s, e) if mappa[q] is not None]
+            if pos:
+                modifiche.append((pos[0], pos[-1] + 1, r))
+    out, i = [], 0
+    for s, e, r in sorted(modifiche):
+        if s < i:
+            continue
+        out.append(t[i:s] + r)
+        i = e
+    out.append(t[i:])
+    return "".join(out)
+
+
+class _Documento:
+    """Un documento da trattare: .docx (pacchetto Word) oppure testo (.md, .txt)."""
+
+    def __init__(self, percorso):
+        self.percorso = percorso
+        self.estensione = os.path.splitext(percorso)[1].lower()
+        self.conta = {}
+        if self.estensione in ESTENSIONI_TESTO:
+            self.tipo = "testo"
+            with open(percorso, encoding="utf-8-sig") as fh:
+                grezzo = fh.read()
+            self.t = pulisci_caratteri(grezzo, markdown=True, conta=self.conta)
+            self.rap = {"revisioni": 0, "commenti": 0, "autori": set(), "metadati": {}, "parti_tolte": [],
+                        "immagini": len(re.findall(r"<!--\s*image\s*-->|\[Immagine:|!\[[^\]]*\]\(", self.t)),
+                        "incorporati": 0}
+        else:
+            self.tipo = "docx"
+            self.ordine, self.files = _leggi_zip(percorso)
+            if "word/document.xml" not in self.files:
+                raise ValueError("il file non è un documento Word .docx valido")
+            self.rap = _pulisci(self.ordine, self.files)
+            for n in _parti_testo(self.files):
+                x = _xml(self.files, n)
+                nx = re.sub(r"(<w:t(?:\s[^>]*[^/>])?>)([^<]*)(</w:t>)",
+                            lambda m: m.group(1) + _esc(pulisci_caratteri(_dec(m.group(2)), conta=self.conta))
+                            + m.group(3), x)
+                if nx != x:
+                    self.files[n] = nx.encode("utf-8")
+
+    def testi(self):
+        if self.tipo == "testo":
+            return [("testo", v) for v, _ in _paragrafi_testo(self.t)]
+        return _testi_documento(self.files)
+
+    def testo_grezzo(self):
+        """Tutto ciò che un lettore potrebbe vedere, per la ricerca dei residui."""
+        if self.tipo == "testo":
+            return self.t
+        extra = []
+        for n in self.files:
+            if _è_xml(n):
+                x = _xml(self.files, n)
+                extra += [_dec(v) for v in re.findall(r">([^<>]+)<", x)]
+                extra += [_dec(v) for v in re.findall(r'(?:descr|title|w:alias|w:tag|name|Target)="([^"]*)"', x)]
+        return "\n".join(t for _, t in self.testi()) + "\n" + "\n".join(extra)
+
+    def sostituisci(self, sost):
+        if self.tipo == "testo":
+            self.t = _sostituisci_testo(self.t, sost)
+        else:
+            _sostituisci_pacchetto(self.files, sost)
+
+    def scrivi(self, percorso_out):
+        if self.tipo == "testo":
+            with open(percorso_out, "w", encoding="utf-8", newline="") as fh:
+                fh.write(self.t)
+        else:
+            _scrivi_zip(percorso_out, self.ordine, self.files)
+
+
+def base_nome(nome):
+    b = os.path.basename(nome)
+    for est in (".pagine.md",) + ESTENSIONI_TESTO + (".docx",):
+        if b.lower().endswith(est):
+            return b[:-len(est)]
+    return os.path.splitext(b)[0]
+
+
+def _scrivi_riservato(cartella, nome, contenuto):
+    """Scrive un file con dati veri leggibile solo dall'utente (dove il sistema lo consente)."""
+    os.makedirs(cartella, exist_ok=True)
+    p = os.path.join(cartella, nome)
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        if isinstance(contenuto, str):
+            fh.write(contenuto)
+        else:
+            json.dump(contenuto, fh, ensure_ascii=False, indent=1)
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+    return p
+
+
 # ─────────────────────────── analisi (FASE 1) ───────────────────────────
 
 def _inizio_frase(t, s):
@@ -610,6 +860,10 @@ def _senza_elisione(w):
 
 def _candidati_e_dubbi(testi):
     persone, societa, dubbi = {}, {}, {}
+    # parole che nel documento compaiono anche in minuscolo: a inizio frase sono parole comuni
+    minuscole = set()
+    for _, t in testi:
+        minuscole.update(re.findall(rf"(?<![\w'’])[{MIN}]+", t))
     for _, t in testi:
         maschera = [False] * len(t)
 
@@ -629,6 +883,14 @@ def _candidati_e_dubbi(testi):
                     copri(*m.span(1))
         for m in CANDIDATO_SOCIETA.finditer(t):
             nome = _norm(m.group(1))
+            # «Mario ha venduto alla srl»: si tiene solo la parte dopo l'ultima parola comune
+            parole = nome.split()
+            taglio = max([i + 1 for i, w in enumerate(parole) if w.islower() and
+                          (w in PAROLE_NOTE or w in INIZIO_FRASE_COMUNI)] or [0])
+            parole = parole[taglio:]
+            if not parole or not parole[0][:1].isupper():
+                continue
+            nome = " ".join(parole)
             if any(w.lower() not in PAROLE_NOTE for w in nome.split()):
                 societa[nome] = societa.get(nome, 0) + 1
                 copri(*m.span(1))
@@ -645,7 +907,12 @@ def _candidati_e_dubbi(testi):
                 continue
             if _inizio_frase(t, s) and parole_seg > 6:
                 succ = ms[idx + 1] if idx + 1 < len(ms) else None
-                if not (succ and succ.start() - e <= 1 and succ.group(0).lower() not in PAROLE_NOTE):
+                seguito_da_nome = succ and succ.start() - e <= 1 and succ.group(0).lower() not in PAROLE_NOTE
+                # a inizio frase la maiuscola non dice nulla: resta da classificare solo se non è una parola
+                # comune italiana e nel documento non compare mai in minuscolo («Ferraresi ha dichiarato…»)
+                comune = w.lower() in INIZIO_FRASE_COMUNI or w.lower() in minuscole or not w.isalpha() \
+                    or w.isupper()
+                if not seguito_da_nome and comune:
                     continue
             k = w
             if k not in dubbi:
@@ -658,37 +925,64 @@ def _candidati_e_dubbi(testi):
     return persone, societa, dubbi
 
 
-def analizza(percorso, testo=False):
-    """FASE 1. Non crea file. Stampa ciò che il modello deve classificare."""
-    ordine, files = _leggi_zip(percorso)
-    if "word/document.xml" not in files:
-        print("ERRORE: il file non è un documento Word .docx valido.")
+def analizza(percorso, testo=False, riservato=False, uscita=None):
+    """FASE 1. Non crea il documento. Stampa ciò che il modello deve classificare.
+    Con riservato=True sullo schermo vanno solo conteggi: l'elenco con i dati veri finisce in un file
+    locale (<nome>_ANALISI.json), da far classificare a un modello LOCALE con classifica()."""
+    try:
+        doc = _Documento(percorso)
+    except (ValueError, zipfile.BadZipFile) as e:
+        print("ERRORE: %s." % e)
         return
-    rap = _pulisci(ordine, files)
-    testi = _testi_documento(files)
+    rap = doc.rap
+    testi = doc.testi()
     persone, societa, dubbi = _candidati_e_dubbi(testi)
     segn = []
     for _, t in testi:
         for s, e, seg, orig in _senza_sovrapposizioni(rileva(t)):
             segn.append((seg, orig))
-    parti = sorted({posixpath.basename(n).replace(".xml", "") for n, _ in testi})
-    print("=== ANALISI (motore %s) ===" % VERSIONE)
-    print("PARTI CON TESTO: " + ", ".join(parti))
-    print("REVISIONI: %d (verranno accettate; il testo cancellato sparisce)" % rap["revisioni"])
-    print("COMMENTI: %d (verranno eliminati)" % rap["commenti"])
-    meta = dict(rap["metadati"])
-    if rap["autori"]:
-        meta["autori revisioni/commenti"] = ", ".join(sorted(rap["autori"]))
-    print("METADATI DA PULIRE: " + ("; ".join("%s=%s" % kv for kv in meta.items()) if meta else "nessuno"))
-    if rap["immagini"] or rap["incorporati"]:
-        print("NOTA: immagini %d, oggetti incorporati %d — NON vengono trattati: vanno controllati a vista."
-              % (rap["immagini"], rap["incorporati"]))
-    print()
+    sgn = [x for _, t in testi for x in segnali(t)]
     gruppi = {}
     for seg, orig in segn:
         gruppi.setdefault(seg, [])
         if orig not in gruppi[seg]:
             gruppi[seg].append(orig)
+    print("=== ANALISI (motore %s) ===" % VERSIONE)
+    if doc.tipo == "docx":
+        parti = sorted({posixpath.basename(n).replace(".xml", "") for n, _ in testi})
+        print("PARTI CON TESTO: " + ", ".join(parti))
+        print("REVISIONI: %d (verranno accettate; il testo cancellato sparisce)" % rap["revisioni"])
+        print("COMMENTI: %d (verranno eliminati)" % rap["commenti"])
+        meta = dict(rap["metadati"])
+        if rap["autori"]:
+            meta["autori revisioni/commenti"] = ", ".join(sorted(rap["autori"]))
+        if riservato:
+            print("METADATI DA PULIRE: %d" % len(meta))
+        else:
+            print("METADATI DA PULIRE: " + ("; ".join("%s=%s" % kv for kv in meta.items()) if meta else "nessuno"))
+    else:
+        print("FORMATO: testo (%s), paragrafi %d" % (doc.estensione, len(testi)))
+    if doc.conta:
+        print("CARATTERI SISTEMATI: " + ", ".join("%s %d" % kv for kv in sorted(doc.conta.items()) if kv[1]))
+    if rap["immagini"] or rap["incorporati"]:
+        print("NOTA: immagini %d, oggetti incorporati %d — NON vengono trattati: vanno controllati a vista."
+              % (rap["immagini"], rap["incorporati"]))
+    print()
+    if riservato:
+        p = _scrivi_riservato(uscita or USCITA, base_nome(percorso) + "_ANALISI.json", {
+            "segnaposto_automatici": gruppi, "candidati_persone": sorted(persone),
+            "candidati_societa": sorted(societa),
+            "parole": [{"parola": w, "n": dubbi[w]["n"], "contesto": dubbi[w]["contesto"]}
+                       for w in sorted(dubbi, key=lambda k: (-dubbi[k]["n"], k))],
+            "segnali": sgn})
+        print("SEGNAPOSTO AUTOMATICI: %d sostituzioni in %d categorie" % (len(segn), len(gruppi)))
+        print("CANDIDATI: persone %d, società %d" % (len(persone), len(societa)))
+        print("PAROLE DA CLASSIFICARE: %d" % len(dubbi))
+        print("SEGNALI DA CONTROLLARE: %d" % len(sgn))
+        print("ELENCO RISERVATO: %s (non leggerlo nella chat: lo classifica il modello locale)" % os.path.basename(p))
+        print()
+        print("ESITO: ANALISI COMPLETATA")
+        return
     print("SEGNAPOSTO AUTOMATICI (%d sostituzioni):" % len(segn))
     for seg in sorted(gruppi):
         es = gruppi[seg]
@@ -700,6 +994,10 @@ def analizza(percorso, testo=False):
     print("PAROLE DA CLASSIFICARE (%d) — ognuna va messa in persone, societa, altri oppure ignora:" % len(dubbi))
     for w in sorted(dubbi, key=lambda k: (-dubbi[k]["n"], k)):
         print("  %s (%d) … %s …" % (w, dubbi[w]["n"], dubbi[w]["contesto"]))
+    if sgn:
+        print()
+        print("SEGNALI (non sostituiti, da controllare): " + "; ".join(
+            "%s «%s»" % (x["tipo"], x["testo"]) for x in sgn))
     if testo:
         print()
         print("=== TESTO ===")
@@ -865,6 +1163,10 @@ def _prepara(DATI, testo_doc, dubbi=()):
     return uniche, tabella_p, tabella_s, tabella_a, ripr, note_p
 
 
+URL_RX = re.compile(r"(?i)(?<![\w@])(?:https?://|www\.)[^\s<>()\[\]\"'«»]+|(?<![\w@/.])(?:[a-z0-9-]+\.)+"
+                    r"(?:it|com|eu|net|org|me)/[^\s<>()\[\]\"'«»]+")
+
+
 class _Sostitutore:
     def __init__(self, coppie, con_rilevatori=True):
         self.coppie = coppie
@@ -875,6 +1177,9 @@ class _Sostitutore:
             pats.append(_pattern(o))
         self.rx = re.compile(r"(?<!\w)(?:" + "|".join(pats) + r")(?!\w)") if pats else None
         self.ril = con_rilevatori
+        # un link che contiene un nome classificato («linkedin.com/in/mariorossi») va sostituito tutto
+        self.chiavi_url = {re.sub(r"[^a-z0-9]", "", o.lower()) for o, _ in coppie
+                           if not o.startswith("[") and len(re.sub(r"[^A-Za-zÀ-ÿ]", "", o)) >= 4}
         self.registro = []
         self.numeri, self.contatori, self.originali = {}, {}, {}
 
@@ -905,6 +1210,10 @@ class _Sostitutore:
                     cand.append((m.start(), m.end(), f, m.group(0)))
         if self.ril:
             cand += [(s, e, seg, o) for s, e, seg, o in rileva(t)]
+            for m in URL_RX.finditer(t):
+                compatto = re.sub(r"[^a-z0-9]", "", m.group(0).lower())
+                if any(k and k in compatto for k in self.chiavi_url):
+                    cand.append((m.start(), m.end(), "[url]", m.group(0)))
         out = []
         for s, e, r, o in _senza_sovrapposizioni(cand):
             if self.ril and r.startswith("[") and r.endswith("]") and not re.search(r" \d+\]$", r):
@@ -973,22 +1282,16 @@ def _sostituisci_pacchetto(files, sost):
 def _controlli(percorso_out, coppie, ignora, fittizi):
     """Riapre il file prodotto e cerca residui. Restituisce (errori, note)."""
     errori, note = [], []
-    ordine, files = _leggi_zip(percorso_out)
+    doc = _Documento(percorso_out)
+    files = doc.files if doc.tipo == "docx" else {}
     for n in files:
         if _è_xml(n):
             try:
                 ET.fromstring(files[n])
             except ET.ParseError as e:
                 errori.append("XML non valido in %s: %s" % (n, e))
-    testi = _testi_documento(files)
-    tutto = "\n".join(t for _, t in testi)
-    extra = []
-    for n in files:
-        if _è_xml(n):
-            x = _xml(files, n)
-            extra += [_dec(v) for v in re.findall(r">([^<>]+)<", x)]
-            extra += [_dec(v) for v in re.findall(r'(?:descr|title|w:alias|w:tag|name|Target)="([^"]*)"', x)]
-    grezzo = tutto + "\n" + "\n".join(extra)
+    testi = doc.testi()
+    grezzo = doc.testo_grezzo()
     for o, _ in coppie:
         if o.startswith("["):
             continue
@@ -1022,16 +1325,19 @@ def _controlli(percorso_out, coppie, ignora, fittizi):
     return errori, note
 
 
-def anonimizza(percorso, DATI, nome_file=None, uscita=None):
-    """FASE 2. Crea <nome>_ANON.docx e <nome>_TABELLA.json nella cartella di uscita."""
+def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False):
+    """FASE 2. Crea <nome>_ANON.<estensione> e <nome>_TABELLA.json nella cartella di uscita.
+    Accetta .docx, .md (anche .pagine.md di Docling) e .txt. Con riservato=True sullo schermo vanno solo
+    conteggi e i dettagli finiscono nella scheda locale <nome>_REVISIONE.md."""
     uscita = uscita or USCITA
     os.makedirs(uscita, exist_ok=True)
-    ordine, files = _leggi_zip(percorso)
-    if "word/document.xml" not in files:
-        print("ERRORE: il file non è un documento Word .docx valido.")
+    try:
+        doc = _Documento(percorso)
+    except (ValueError, zipfile.BadZipFile) as e:
+        print("ERRORE: %s." % e)
         return
-    rap = _pulisci(ordine, files)
-    testi = _testi_documento(files)
+    rap = doc.rap
+    testi = doc.testi()
     testo_doc = "\n".join(t for _, t in testi)
 
     # 1. il modello deve aver classificato tutto
@@ -1058,10 +1364,20 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None):
                 richiesti.add(w)
     mancanti = sorted(w for w in richiesti if w.lower() not in coperti)
     if mancanti:
-        print("NON CLASSIFICATE: " + ", ".join(mancanti))
-        print("Se sono nomi di persone o società, aggiungile a persone o societa. Le altre vanno in ignora: "
-              "copia ALLA LETTERA questa riga subito prima di exec(...) e riesegui:")
-        print("DATI[\"ignora\"] += " + json.dumps([w for w in mancanti], ensure_ascii=False))
+        # nessuna riga pronta da copiare: ogni parola va decisa guardando il suo contesto,
+        # perché un «ignora» in blocco lascerebbe i nomi nel file
+        if riservato:
+            p = _scrivi_riservato(uscita, base_nome(nome_file or percorso) + "_DA_CLASSIFICARE.json",
+                                  [{"parola": w, "contesto": dubbi[w]["contesto"] if w in dubbi else ""}
+                                   for w in mancanti])
+            print("NON CLASSIFICATE: %d parole (elenco solo nel file locale %s)" % (len(mancanti), os.path.basename(p)))
+        else:
+            print("NON CLASSIFICATE: " + ", ".join(mancanti))
+            print("Classifica UNA PER UNA queste parole guardando il contesto: persone, societa, altri oppure ignora.")
+            for w in mancanti:
+                ctx = dubbi[w]["contesto"] if w in dubbi else ""
+                print("  - %s … %s …" % (w, ctx) if ctx else "  - %s" % w)
+            print("Nel dubbio tra persone e ignora, scegli persone.")
         print("ESITO: FERMATO")
         return
 
@@ -1073,9 +1389,11 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None):
     DATI["altri"] = [x for x in (DATI.get("altri", []) or []) if _norm(x.get("testo", "")).lower() not in auto]
     coppie, tab_p, tab_s, tab_a, ripr, note_p = _prepara(DATI, testo_doc, dubbi)
     sost = _Sostitutore(coppie)
-    _sostituisci_pacchetto(files, sost)
+    doc.sostituisci(sost)
 
-    base = os.path.splitext(os.path.basename(nome_file or percorso))[0]
+    nome_orig = os.path.basename(nome_file or percorso)
+    estensione = ".pagine.md" if nome_orig.lower().endswith(".pagine.md") else (doc.estensione or ".docx")
+    base = base_nome(nome_orig)
     mod = sost(base)
     if mod:
         out, i = [], 0
@@ -1085,9 +1403,9 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None):
         out.append(base[i:])
         base = "".join(out)
     base = re.sub(r'[\[\]/\\:*?"<>|]', "", base).strip() or "documento"
-    p_doc = os.path.join(uscita, base + "_ANON.docx")
+    p_doc = os.path.join(uscita, base + "_ANON" + estensione)
     p_tab = os.path.join(uscita, base + "_TABELLA.json")
-    _scrivi_zip(p_doc, ordine, files)
+    doc.scrivi(p_doc)
 
     # 3. controlli sul file prodotto
     fittizi = [t["fittizio"] for t in tab_p] + [t["fittizio"] for t in tab_s]
@@ -1108,10 +1426,16 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None):
     ignorate.sort(key=lambda w: (w.isupper(), w.lower()))
     da_controllare = ["«%s» è stata ignorata — … %s …" % (w, dubbi[w]["contesto"]) for w in ignorate]
     da_controllare += note_p + note
+    da_controllare += ["segnale %s: «%s» — … %s …" % (x["tipo"], x["testo"], x["contesto"])
+                       for _, t in testi for x in segnali(t)]
     if errori:
         os.remove(p_doc)
-        for e in errori:
-            print(e)
+        if riservato:
+            _scrivi_riservato(uscita, base + "_ERRORI.txt", "\n".join(errori))
+            print("RESIDUI O ERRORI: %d (dettagli nel file locale %s_ERRORI.txt)" % (len(errori), base))
+        else:
+            for e in errori:
+                print(e)
         print("ESITO: CONTROLLI FALLITI — file eliminato.")
         return
 
@@ -1126,32 +1450,66 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None):
         "segnaposto": [{"segnaposto": r, "originale": o} for r, o in sost.originali.items()],
         "ripristino": ripr,
     }
-    with open(p_tab, "w", encoding="utf-8") as fh:
-        json.dump(tabella, fh, ensure_ascii=False, indent=1)
+    _scrivi_riservato(uscita, os.path.basename(p_tab), tabella)
 
-    print("PERSONE: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_p) or "nessuna"))
-    print("SOCIETÀ: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_s) or "nessuna"))
     conta = {}
     for _, r in sost.registro:
         if r.startswith("["):
             cat = re.sub(r" \d+\]$", "]", r)
             conta[cat] = conta.get(cat, 0) + 1
-    print("SEGNAPOSTO: " + (", ".join("%s %d" % kv for kv in sorted(conta.items())) or "nessuno"))
-    print("PULIZIA: revisioni %d accettate, commenti %d eliminati, metadati %s"
-          % (rap["revisioni"], rap["commenti"], "puliti" if rap["metadati"] or rap["autori"] else "già vuoti"))
     if rap["immagini"] or rap["incorporati"]:
         da_controllare.append("immagini %d e oggetti incorporati %d: non vengono trattati, guardali a vista"
                               % (rap["immagini"], rap["incorporati"]))
+    righe = [
+        "PERSONE: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_p) or "nessuna"),
+        "SOCIETÀ: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_s) or "nessuna"),
+        "SEGNAPOSTO: " + (", ".join("%s %d" % kv for kv in sorted(conta.items())) or "nessuno"),
+        "PULIZIA: revisioni %d accettate, commenti %d eliminati, metadati %s%s"
+        % (rap["revisioni"], rap["commenti"], "puliti" if rap["metadati"] or rap["autori"] else "già vuoti",
+           "".join(", %s %d" % kv for kv in sorted(doc.conta.items()) if kv[1])),
+    ]
     if da_controllare:
-        print("DA CONTROLLARE (%d):" % len(da_controllare))
-        for i, d in enumerate(da_controllare, 1):
-            print("  %d. %s" % (i, d))
+        righe.append("DA CONTROLLARE (%d):" % len(da_controllare))
+        righe += ["  %d. %s" % (i, d) for i, d in enumerate(da_controllare, 1)]
     else:
-        print("DA CONTROLLARE: nulla da segnalare")
+        righe.append("DA CONTROLLARE: nulla da segnalare")
+    p_rev = scheda_revisione(uscita, base, righe, doc, sost)
+    if riservato:
+        print("PERSONE: %d; SOCIETÀ: %d" % (len(tab_p), len(tab_s)))
+        print("SEGNAPOSTO: %d sostituzioni" % sum(conta.values()))
+        print("DA CONTROLLARE: %d voci (elenco solo nella scheda locale %s)"
+              % (len(da_controllare), os.path.basename(p_rev)))
+    else:
+        for r in righe:
+            print(r)
     print("FILE: " + os.path.basename(p_doc))
     print("TABELLA: " + os.path.basename(p_tab))
+    print("REVISIONE: " + os.path.basename(p_rev))
     print("MOTORE: " + VERSIONE)
     print("ESITO: TUTTI I CONTROLLI SUPERATI")
+
+
+def scheda_revisione(uscita, base, righe, doc, sost):
+    """Scheda locale per la revisione umana: prima le voci a rischio, poi il testo pseudonimizzato
+    con ogni sostituzione fra ⟦ ⟧, così l'occhio cerca solo i nomi rimasti in chiaro.
+    Contiene dati veri: resta sul computer, non va inviata."""
+    testo = []
+    for _, t in doc.testi():
+        testo.append(_evidenzia(t))
+    corpo = ["# Scheda di revisione — %s" % base, "",
+             "> RISERVATA: contiene dati veri. Non inviarla a servizi cloud.", "",
+             "## Riepilogo e voci da controllare", "", "```"] + righe + ["```", "",
+             "## Testo pseudonimizzato (sostituzioni fra ⟦ ⟧)", "",
+             "Cerca nel testo i nomi o i dati rimasti in chiaro, fuori dalle parentesi ⟦ ⟧.", ""]
+    corpo += [t + "\n" for t in testo]
+    return _scrivi_riservato(uscita, base + "_REVISIONE.md", "\n".join(corpo))
+
+
+def _evidenzia(t):
+    """Racchiude fra ⟦ ⟧ gli pseudonimi e i segnaposto presenti nel testo già sostituito."""
+    rx = re.compile(r"\[[^\[\]\n]{1,45}\]|(?<!\w)(?:%s)(?!\w)" % "|".join(
+        re.escape(x) for r in RADICI for x in r + tuple(y.upper() for y in r)) + r"|Persona [A-Z0-9]+")
+    return rx.sub(lambda m: "⟦" + m.group(0) + "⟧", t)
 
 
 # ─────────────────────────── ripristino ───────────────────────────
