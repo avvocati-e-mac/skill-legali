@@ -16,6 +16,7 @@ import posixpath
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -136,14 +137,17 @@ COMW = rf"(?:{CAPW}|{UPW})"
 PART = r"(?:di|del|della|dei|de|in|sul|sulla|al|nell['’]|d['’])"
 VIA_PREF = (r"(?:via\s+privata|viale|via|v\.le|piazzale|piazza|p\.zza|p\.za|p\.le|corso|c\.so|largo|"
             r"vicolo|vico|strada|str\.|località|loc\.|contrada|c\.da|frazione|fraz\.|borgo|lungomare|"
-            r"lungotevere|lungarno|salita|calle|riviera)")
+            r"lungotevere|lungarno|salita|calle|riviera|borgata|rione|quartiere|regione|"
+            r"strada\s+(?:provinciale|statale|comunale|vicinale)|s\.p\.|s\.s\.)")
 VIA_NEG = (r"(?i:via|viale|v\.le|piazza|piazzale|p\.zza|p\.le|corso|c\.so|largo|vicolo|strada|"
            r"località|loc\.)(?!\w)")
 COMUNE = rf"(?!{VIA_NEG}){COMW}(?:(?:\s+|-)(?:{PART}\s*)?(?!{VIA_NEG}){COMW})*"
 PROV = r"(?:\s*\(\s*[A-Z]{2}\s*\))?"
 MESI = "gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre"
-DATA = rf"(?:\d{{1,2}}\s*[./-]\s*\d{{1,2}}\s*[./-]\s*\d{{2,4}}|\d{{1,2}}\s*[°º]?\s+(?i:{MESI})\s+\d{{4}})"
-TOKV = rf"(?:{COMW}|\d+[°ª]?|{PART}|d[aei]gli|dell[aeo]|delle|alla|alle|agli|ai|e|San|Santa|Santo|S\.|Sant['’])"
+MESI_BREVI = r"gen|feb|mar|apr|mag|giu|lug|ago|set|sett|ott|nov|dic"
+DATA = (rf"(?:\d{{1,2}}\s*[./-]\s*\d{{1,2}}\s*[./-]\s*\d{{2,4}}|\d{{1,2}}\s*[°º]?\s+(?i:{MESI})\s+\d{{4}}|"
+        rf"(?:19|20)\d\d-[01]\d-[0-3]\d|\d{{1,2}}\s+(?i:{MESI_BREVI})\.?\s+\d{{2,4}})")
+TOKV = rf"(?:{COMW}|[A-Z]\.|\d+[°ª]?|{PART}|d[aei]gli|dell[aeo]|delle|alla|alle|agli|ai|e|San|Santa|Santo|S\.|Sant['’])"
 NOMEP_TOK = rf"(?:{UPW}|{CAPW})"
 PARTN = r"(?:De|Di|Da|Del|Della|Dello|Dal|Lo|La|Li|Le|Van|Von|Mac|DE|DI|DA|DEL|DELLA|LO|LA|LI)"
 NOMEP = rf"{NOMEP_TOK}(?:\s+(?:{PARTN}\s+)?{NOMEP_TOK}){{0,3}}"
@@ -172,11 +176,15 @@ RILEVATORI = [
     ("piva", _c(r"(?<![\d.,])(?:IT\s?)?\d{11}(?![\d.,]\d|\d)"), [(0, "[P.IVA]")], "piva"),
     ("rg", _c(r"(?<!\w)(?i:n\.?\s?r\.?\s?g\.?|r\.?\s?g\.?(?:\s?n\.)?|ruolo\s+generale)(?:\s*(?i:n\.|nr\.|n°|num\.))?"
               r"\s*(\d+\s*/\s*\d{2,4})(?!\d)"), [(1, "[numero R.G.]")], None),
+    # sigla DOPO il numero: «n. 1234/2022 RG», «3456/21 RGNR», «789/22 RG GIP», «99/2023 V.G.», «1234/2022/R.G.»
+    ("rg_dopo", _c(r"(?<![\w/])(\d{1,7}\s*/\s*\d{2,4})(?=\s*/?\s*(?i:r\.?\s?g\.?\s?(?:n\.?\s?r\.?|e\.?|a\.?\s?c\.?|"
+                   r"l\.?|gip|gup|dib\.?)?|rgnr|rge|v\.\s?g\.|vg|r\.?\s?f\.?)(?![\w]))"), [(1, "[numero R.G.]")], None),
     ("data_nascita", _c(rf"(?i:nat[oa]|nati|nate)(?:\s+(?i:a|in)\s+{COMUNE}{PROV})?\s*,?\s*"
                         rf"(?i:il|in\s+data|in\s+data\s+del|l['’])\s*({DATA})"), [(1, "[data]")], None),
     ("data_nascita2", _c(rf"(?i:data\s+di\s+nascita|nascita)\s*[:\-–]?\s*({DATA})"), [(1, "[data]")], None),
     ("indirizzo", _c(rf"(?<!\w)(?i:{VIA_PREF})\.?\s+{TOKV}(?:[\s,]+{TOKV}){{0,6}}?[\s,]+"
-                     rf"(?:(?i:n\.|nr\.|n°|num\.|civ\.|civico)\s*)?\d{{1,4}}(?!\d)(?:\s?[A-Za-z](?!\w))?"
+                     rf"(?:(?i:n\.|nr\.|n°|num\.|civ\.|civico)\s*)?(?:\d{{1,4}}(?!\d)(?:\s?[A-Za-z](?![\w.]))?|(?i:snc|s\.n\.c\.|s\.n\.)(?!\w))"
+                     rf"(?:\s+(?i:n\.|nr\.|km)\s*\d{{1,4}}(?!\d))?"
                      rf"(?:\s*/\s*[A-Za-z0-9]{{1,3}}(?!\w))?"), [(0, "[indirizzo]")], None),
     ("cap_comune", _c(rf"(?<![\w.,])(\d{{5}})(?![\w.,])\s*[-–]?\s*({COMUNE}{PROV})"),
      [(1, "[cap]"), (2, "[comune]")], "cap"),
@@ -189,12 +197,22 @@ RILEVATORI = [
                           rf"(?i:a|in)\s+({COMUNE}{PROV})"), [(1, "[comune]")], None),
     ("documento_cie", _c(r"(?<![A-Za-z0-9])[A-Z]{2}\d{5}[A-Z]{2}(?![A-Za-z0-9])"), [(0, "[documento]")], None),
     ("url_social", _c(r"(?i)(?<![\w@/.])(?:https?://)?(?:[a-z0-9-]+\.)*(?:facebook|linkedin|instagram|twitter|x|"
-                      r"tiktok|youtube|threads|telegram|t)\.(?:com|me|net)/[^\s<>()\[\]\"'«»]+"),
+                      r"tiktok|youtube|threads|telegram|t|wa|github)\.(?:com|me|net)/[^\s<>()\[\]\"'«»]+"),
      [(0, "[url]")], None),
     ("comune_via", _c(rf"(?<!\w)(?i:in|a)\s+({COMUNE}{PROV})\s*,?\s*(?=(?i:{VIA_PREF})\.?\s)"),
      [(1, "[comune]")], None),
-    ("telefono", _c(r"(?<![\w/.,+])(?:\+|00(?=39))?(?:39[\s.]?)?(?:3\d{2}|0\d{1,3})(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
+    ("telefono", _c(r"(?<![\w/.,+])(?:\+|00(?=39))?(?:39[\s.\-]?)?(?:3\d{2}|0\d{1,3})(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
      [(0, "[telefono]")], "tel"),
+    # numeri esteri: «+49 30 123456», «+1 (415) 555-2671», «00 44 20 7946 0958», «(+1) 202-555-0143»
+    ("telefono_estero", _c(r"(?<![\w+])(?:\(\+\d{1,3}\)|\+\d{1,3}|00[\s.]?(?!39)\d{1,3})(?:[\s.\-]?\(\d{1,4}\))?"
+                           r"(?:[\s.\-]?\d){6,13}(?![\w/]|[.,]\d)"), [(0, "[telefono]")], "tel_estero"),
+    # «tel.3351234567», «cell:3351234567»
+    ("telefono_etichetta", _c(r"(?i:tel|telefono|cell|cellulare|fax|whatsapp)\.?\s*:?\s*(\+?\d(?:[\s./-]?\d){7,13})"
+                              r"(?![\w/]|[.,]\d)"), [(1, "[telefono]")], None),
+    # tessera sanitaria (TEAM): 20 cifre che iniziano con 80380
+    ("tessera_sanitaria", _c(r"(?<!\d)80380\d{15}(?!\d)"), [(0, "[tessera]")], None),
+    # carta di pagamento: 13-19 cifre con controllo di Luhn
+    ("carta", _c(r"(?<![\d.,])\d{4}(?:[\s-]?\d){9,15}(?![\d]|[.,]\d)"), [(0, "[carta di pagamento]")], "luhn"),
     ("targa", _c(r"(?<![A-Z0-9])[A-HJ-NPR-TV-Z]{2}\s?\d{3}\s?[A-HJ-NPR-TV-Z]{2}(?![A-Za-z0-9])"),
      [(0, "[targa]")], None),
 ]
@@ -227,6 +245,8 @@ RIFERIMENTI = [
     _rif(r"rep\.|repertorio", "repertorio", False),
     _rif(r"racc\.(?!\s*(?:a\.?\s?/?\s?r|a/r))|raccolta", "raccolta", True),
     _rif(r"fasc\.|fascicolo", "fascicolo", False),
+    _rif(r"fall\.|fallimento|liquidazione\s+giudiziale|proc\.\s?pen\.|procedimento\s+penale|"
+         r"esecuzione(?:\s+immobiliare|\s+mobiliare)?|reclamo|ricorso", "numero procedimento", True, "giur"),
     _rif(r"pratica|prat\.", "pratica", True),
     _rif(r"codice\s+pratica|numero\s+pratica|n\.\s*pratica", "pratica", False),
     _rif(r"sinistro", "sinistro", True),
@@ -243,8 +263,12 @@ RIFERIMENTI = [
     _rif(r"pdr(?=[\s:n])|p\.d\.r\.", "PDR", False),
 ]
 RIFERIMENTI += [
-    _rif(r"carta\s+d['’]\s?identit[àa](?:\s+elettronica)?|c\.?\s?i\.?\s?e\.?|passaporto|"
-         r"patente(?:\s+di\s+guida)?|documento\s+di\s+(?:identit[àa]|riconoscimento)", "documento", False),
+    _rif(r"carta\s+d['’]\s?identit[àa](?:\s+elettronica)?|c\.?\s?i\.?\s?e\.?|c\.\s?i\.|passaporto|"
+         r"patente(?:\s+di\s+guida)?|documento\s+di\s+(?:identit[àa]|riconoscimento)|"
+         r"permesso\s+di\s+soggiorno|carta\s+di\s+soggiorno", "documento", False),
+    _rif(r"(?:n\.\s*)?telaio|v\.?i\.?n\.?(?=[\s:n])", "telaio", False),
+    _rif(r"targa(?:\s+(?:moto|del\s+veicolo|veicolo|auto))?", "targa", False),
+    _rif(r"tessera\s+sanitaria|t\.s\.|tessera\s+(?:n\.|numero)", "tessera", False),
     _rif(r"conto\s+corrente|c/c|conto", "conto corrente", False),
 ]
 RILEVATORI[3:3] = RIFERIMENTI
@@ -432,10 +456,26 @@ def _valida(tipo, m, testo):
             d = d[2:]
         # i fissi italiani possono avere 8 cifre in tutto («02 519974»)
         return (s, e) if 9 <= len(d) <= 11 or (len(d) == 8 and d[0] == "0" and re.search(r"\D", v.strip())) else None
+    if tipo == "luhn":
+        d = [int(c) for c in re.sub(r"\D", "", v)]
+        if not 13 <= len(d) <= 19 or len(set(d)) == 1 and d[0] == 0:
+            return None
+        tot = sum(x if i % 2 == 0 else (x * 2 - 9 if x > 4 else x * 2) for i, x in enumerate(reversed(d)))
+        # solo con un'etichetta o i gruppi da quattro tipici delle carte: troppi numeri lunghi passano Luhn per caso
+        etichetta = re.search(r"(?i)(?:carta|card|visa|mastercard|amex|bancomat|prepagata|pan)\W{0,15}$",
+                              testo[max(0, s - 25):s])
+        gruppi = re.fullmatch(r"\d{4}(?:[\s-]\d{4}){2,3}(?:[\s-]\d{1,3})?", v)
+        return (s, e) if tot % 10 == 0 and (etichetta or gruppi) else None
+    if tipo == "tel_estero":
+        d = re.sub(r"\D", "", v)
+        return (s, e) if 8 <= len(d) <= 15 else None
     if tipo == "giur":
         return None if GIUR.search(testo[max(0, s - 70):s]) else (s, e)
     if tipo == "cap":
-        com = m.group(2).split()[0].lower().strip("'’")
+        prima = m.group(2).split()[0]
+        if prima.isupper() and len(prima) <= 4 or re.search(r"(?i)\babi\s*$", testo[max(0, s - 6):s]):
+            return None   # «ABI 05428 CAB 11101»: coordinate bancarie, non CAP e comune
+        com = prima.lower().strip("'’")
         if com in {"euro", "eur", "pagine", "giorni", "mesi", "anni", "persone"} or com in (
                 "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()):
             return None
@@ -443,9 +483,42 @@ def _valida(tipo, m, testo):
     return s, e
 
 
+def tabelle_md(testo):
+    """Tabelle Markdown con intestazione: le celle sotto «Data di nascita», «Residenza», «Passaporto»… sono
+    dati anche senza etichetta accanto. Restituisce [(start, end, segnaposto, originale)]."""
+    out = []
+    righe = [(m.start(), m.group(0)) for m in re.finditer(r"[^\n]+", testo)]
+    i = 0
+    while i + 1 < len(righe):
+        r0, r1 = righe[i][1], righe[i + 1][1]
+        if r0.lstrip().startswith("|") and re.fullmatch(r"\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?)?\s*\|?\s*", r1):
+            intest = [c.strip() for c in r0.strip().strip("|").split("|")]
+            segn = []
+            for c in intest:
+                m = re.fullmatch(r"(?:" + _ETICHETTA + r")\s*(?:n\.|n°)?", c, flags=re.I)
+                segn.append(_segnaposto_etichetta(m) if m else None)
+            j = i + 2
+            while j < len(righe) and righe[j][1].lstrip().startswith("|"):
+                base, riga = righe[j]
+                pos = riga.index("|") + 1
+                for k, cella in enumerate(riga[pos:].split("|")):
+                    v = cella.strip().strip("*_ ")
+                    if k < len(segn) and segn[k] and v and v.lower() not in ("-", "n.d.", "nd", "—") \
+                            and not v.startswith("["):
+                        a = base + pos + cella.index(v)
+                        seg = "[indirizzo]" if segn[k] == "[comune]" and re.search(r"\d", v) else segn[k]
+                        out.append((a, a + len(v), seg, v))
+                    pos += len(cella) + 1
+                j += 1
+            i = j
+        else:
+            i += 1
+    return out
+
+
 def rileva(testo):
     """Trova i dati da sostituire con segnaposto. Restituisce [(start, end, segnaposto, originale)]."""
-    trovati = []
+    trovati = list(tabelle_md(testo))
     for m in CAMPO_RIGA.finditer(testo):
         v = m.group(m.lastindex)
         if v and v.strip() and not v.strip().startswith("["):
@@ -476,7 +549,79 @@ def rileva(testo):
                 if any(s < pe and e > ps for ps, pe in segnaposti):
                     continue
                 trovati.append((s, e, seg, testo[s:e]))
+    for s, e, seg, o in codici_irregolari(testo):
+        if not any(s < pe and e > ps for ps, pe in segnaposti):
+            trovati.append((s, e, seg, o))
     return trovati
+
+
+_CF_DISPARI = dict(zip("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                       [1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 2, 4, 18, 20, 11, 3, 6, 8,
+                        12, 14, 16, 10, 22, 25, 24, 23]))
+_CF_STRUTTURA = re.compile(r"[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-EHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$")
+
+
+def _cf_ok(cf):
+    """Codice fiscale di persona fisica con carattere di controllo esatto (anche omocodico)."""
+    cf = cf.upper()
+    if not _CF_STRUTTURA.match(cf):
+        return False
+    tot = 0
+    for i, c in enumerate(cf[:15]):
+        tot += _CF_DISPARI[c] if i % 2 == 0 else (int(c) if c.isdigit() else ord(c) - 65)
+    return chr(65 + tot % 26) == cf[15]
+
+
+ETICHETTA_CF = re.compile(r"(?i)(?:c\.\s?f\.?|\bcf\b|codice\s+fiscale|cod\.\s?fisc\.?)[\s:.n°]*$")
+SEPARATORI_CODICE = " .-\n\t\u00a0"
+
+
+def codici_irregolari(testo):
+    """Codici fiscali e IBAN scritti in modo irregolare («rss mra 75c12 l219k», «IT60-X054-…», spezzati a capo).
+    Si scorrono i caratteri alfanumerici ammettendo UN separatore tra l'uno e l'altro; una finestra vale solo se
+    inizia e finisce a confine di parola e se il carattere di controllo torna: niente falsi allarmi."""
+    pos = [i for i, c in enumerate(testo) if c.isascii() and c.isalnum()]
+    out = []
+    # gruppi di caratteri alfanumerici separati al massimo da un separatore
+    gruppi, cur = [], []
+    for i in pos:
+        if cur and not (i - cur[-1] == 1 or (i - cur[-1] == 2 and testo[i - 1] in SEPARATORI_CODICE)):
+            gruppi.append(cur)
+            cur = []
+        cur.append(i)
+    if cur:
+        gruppi.append(cur)
+
+    def confine_inizio(k, g):
+        return k == 0 or g[k] - g[k - 1] > 1
+
+    def confine_fine(k, g):
+        return k == len(g) - 1 or g[k + 1] - g[k] > 1
+    for g in gruppi:
+        if len(g) < 15:
+            continue
+        k = 0
+        while k < len(g):
+            preso = None
+            if confine_inizio(k, g):
+                for L in [16] + list(range(34, 14, -1)):
+                    if k + L > len(g) or not confine_fine(k + L - 1, g):
+                        continue
+                    compatto = "".join(testo[q] for q in g[k:k + L]).upper()
+                    if L == 16 and (_cf_ok(compatto) or (_CF_STRUTTURA.match(compatto) and ETICHETTA_CF.search(
+                            testo[max(0, g[k] - 30):g[k]]))):
+                        preso = (L, "[codice fiscale]")
+                        break
+                    if L >= 15 and re.match(r"[A-Z]{2}\d{2}", compatto) and _iban_ok(compatto):
+                        preso = (L, "[IBAN]")
+                        break
+            if preso:
+                a, b = g[k], g[k + preso[0] - 1] + 1
+                out.append((a, b, preso[1], testo[a:b]))
+                k += preso[0]
+            else:
+                k += 1
+    return out
 
 
 def _senza_sovrapposizioni(lista):
@@ -730,6 +875,11 @@ def pulisci_caratteri(s, markdown=False, conta=None):
     nei testi estratti da PDF, ricompone le parole spezzate a fine riga («Ros-\\nsi» → «Rossi»)."""
     n0 = len(INVISIBILI.findall(s))
     s = INVISIBILI.sub("", s)
+    # lettere a larghezza piena («ｍａｒｉｏ　ｒｏｓｓｉ») e spazio ideografico → forme normali
+    s = re.sub(r"[\uff01-\uff5e\u3000]", lambda m: unicodedata.normalize("NFKC", m.group(0)), s)
+    if markdown:   # «Mar&#105;o» → «Mario»: nel Markdown le entità numeriche vengono mostrate come lettere
+        s = re.sub(r"&#(\d{2,5});|&#x([0-9a-fA-F]{2,4});",
+                   lambda m: chr(int(m.group(1)) if m.group(1) else int(m.group(2), 16)), s)
 
     def latina(m):
         w = m.group(0)
@@ -786,7 +936,7 @@ def segnali(testo):
 ESTENSIONI_TESTO = (".md", ".markdown", ".txt")
 # righe e blocchi che servono alla struttura (Docling, export_page_references.py): non si toccano
 PROTETTI_MD = re.compile(
-    r"<!--.*?-->"
+    r"<!--\s*(?:docling-block-\d+[^>]*?|image|page-break|pagina[^>]*?)\s*-->"
     r"|^#\s+Documento con riferimenti alle pagine[ \t]*$"
     r"|^>[ \t]*Pagine indicate dai metadati Docling[^\n]*$"
     r"|^#{1,6}[ \t]+Pagina PDF \d+ — indicazione Docling[ \t]*$"
@@ -1008,8 +1158,9 @@ def _candidati_e_dubbi(testi):
                 seguito_da_nome = succ and succ.start() - e <= 1 and succ.group(0).lower() not in PAROLE_NOTE
                 # a inizio frase la maiuscola non dice nulla: resta da classificare solo se non è una parola
                 # comune italiana e nel documento non compare mai in minuscolo («Ferraresi ha dichiarato…»)
+                # in MAIUSCOLO a inizio frase («ZUCCHELLI e Brambilla…») resta da classificare, salvo sigle brevi
                 comune = w.lower() in INIZIO_FRASE_COMUNI or w.lower() in minuscole or not w.isalpha() \
-                    or w.isupper()
+                    or (w.isupper() and len(w) <= 4)
                 if not seguito_da_nome and comune:
                     continue
             k = w
@@ -1230,6 +1381,16 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
             if cnt_n[nome.lower()] > 1:
                 note_p.append("il nome «%s» è di più persone: da solo è stato sostituito con «%s»" % (nome, f))
         cp += [_norm(v) for v in (p.get("varianti", []) or [])]
+        # «Müller» anche come «Muller» e «Mueller» (tastiere senza accenti, OCR)
+        for o in list(cp):
+            if re.search(r"[À-ÿ]", o):
+                senza = "".join(c for c in unicodedata.normalize("NFD", o) if unicodedata.category(c) != "Mn")
+                cp += [senza, o.replace("ü", "ue").replace("ö", "oe").replace("ä", "ae")]
+        # «Dell'Orto» anche come «dell'Orto» e con l'apostrofo tipografico
+        for o in list(cp):
+            if re.match(r"(?i)(?:d|dell|dall|nell|sant)['’]", o):
+                cp += [o[0].lower() + o[1:], o.replace("'", "’"), o.replace("’", "'")]
+        cp = list(dict.fromkeys(cp))
         for o in cp:
             coppie.append((o, f))
             if o.upper() != o:
@@ -1252,6 +1413,10 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
         tabella_s.append({"originale": nome, "fittizio": f})
         ripr += [{"fittizio": f, "originale": nome}, {"fittizio": f.upper(), "originale": nome.upper()}]
         varianti = [nome] + [_norm(v) for v in (s.get("varianti", []) or [])]
+        # «zeta spa»: la denominazione anche in minuscolo, se nessuna sua parola è comune
+        if len(nome) >= 4 and all(w.lower() not in PAROLE_NOTE and w.lower() not in INIZIO_FRASE_COMUNI
+                                  for w in _token(nome)):
+            varianti.append(nome.lower())
         # nome breve: una parola della denominazione che nel testo compare da sola come parola sconosciuta
         sconosciute = {d.lower() for d in dubbi}
         for i, w in enumerate(_token(nome)):
@@ -1295,6 +1460,17 @@ URL_RX = re.compile(r"(?i)(?<![\w@])(?:https?://|www\.)[^\s<>()\[\]\"'«»]+|(?<
                     r"(?:it|com|eu|net|org|me)/[^\s<>()\[\]\"'«»]+")
 
 
+TOKEN_COMPOSTO = re.compile(r"(?<![\w@#.])[#@]?[A-Za-zÀ-ÿ0-9](?:[\w.\-]*[A-Za-zÀ-ÿ0-9])?(?![\w@])")
+SEPARA_COMPOSTO = re.compile(r"[._\-#@]+|(?<=[a-zà-ÿ])(?=[A-ZÀ-Ý])|(?<=[A-Za-zÀ-ÿ])(?=\d)|(?<=\d)(?=[A-Za-zÀ-ÿ])")
+
+
+def _maiuscole_miste(w):
+    """«RoSSi»: né minuscolo, né Iniziale maiuscola, né tutto MAIUSCOLO."""
+    lettere = re.sub(r"[^A-Za-zÀ-ÿ]", "", w)
+    return bool(lettere) and not (lettere.islower() or lettere.isupper() or
+                                  (lettere[0].isupper() and lettere[1:].islower()))
+
+
 class _Sostitutore:
     def __init__(self, coppie, con_rilevatori=True, segnaposto_precedenti=(), campi=None):
         self.campi = campi or {}
@@ -1309,6 +1485,11 @@ class _Sostitutore:
         # un link che contiene un nome classificato («linkedin.com/in/mariorossi») va sostituito tutto
         self.chiavi_url = {re.sub(r"[^a-z0-9]", "", o.lower()) for o, _ in coppie
                            if not o.startswith("[") and len(re.sub(r"[^A-Za-zÀ-ÿ]", "", o)) >= 4}
+        # parti di nomi classificati da cercare dentro handle, nomi di file e forme incollate
+        # («#MarioRossi», «@mario_rossi», «Contratto_Bianchi_Giovanni.pdf», «m.rossi @ example.com»)
+        self.componenti = {w.lower() for o, f in coppie if not o.startswith("[")
+                           for w in re.findall(r"[A-Za-zÀ-ÿ]+", o)
+                           if len(w) >= 4 and w.lower() not in PAROLE_NOTE and w.lower() not in INIZIO_FRASE_COMUNI}
         self.registro = []
         self.numeri, self.contatori, self.originali = {}, {}, {}
         for x in segnaposto_precedenti:   # stessa pratica: «[comune 1]» resta lo stesso comune
@@ -1355,6 +1536,15 @@ class _Sostitutore:
                 compatto = re.sub(r"[^a-z0-9]", "", m.group(0).lower())
                 if any(k and k in compatto for k in self.chiavi_url):
                     cand.append((m.start(), m.end(), "[url]", m.group(0)))
+            if self.componenti:
+                for m in TOKEN_COMPOSTO.finditer(t):
+                    tok = m.group(0)
+                    parti = [x for x in SEPARA_COMPOSTO.split(tok) if x]
+                    if len(parti) < 2 and not (tok[:1] in "#@" or _maiuscole_miste(tok)):
+                        continue
+                    if any(x.lower() in self.componenti for x in parti) or (
+                            _maiuscole_miste(tok) and tok.lower() in self.componenti):
+                        cand.append((m.start(), m.end(), "[riferimento personale]", tok))
         out = []
         for s, e, r, o in _senza_sovrapposizioni(cand):
             if self.ril and r.startswith("[") and r.endswith("]") and not re.search(r" \d+\]$", r):
@@ -1879,8 +2069,13 @@ def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None, riservat
     mette in grassetto (.md) i punti ripristinati per controllarli a colpo d'occhio."""
     uscita = uscita or USCITA
     os.makedirs(uscita, exist_ok=True)
-    with open(percorso_tabella, encoding="utf-8") as fh:
-        tab = json.load(fh)
+    try:
+        with open(percorso_tabella, encoding="utf-8") as fh:
+            tab = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print("ERRORE: tabella non leggibile (%s). Serve il file _TABELLA.json dello stesso documento." % type(exc).__name__)
+        print("ESITO: RIPRISTINO NON ESEGUITO")
+        return
     coppie = [(r["fittizio"], r["originale"]) for r in tab.get("ripristino", [])]
     # dopo un articolo o «Studio» negli atti si usa il solo cognome: «il Tizio» → «il Rossi», non «il Mario Rossi»
     for p in tab.get("persone", []):
@@ -1894,9 +2089,12 @@ def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None, riservat
             coppie.append((pre.upper() + " " + f.upper(), pre.upper() + " " + cog.upper()))
     for f, o in list(coppie):
         m = re.match(r"\[(.+) (\d+)\]$", f)
-        if m:  # «[comune 1]» anche come «[Comune 1]», «[COMUNE 1]», «comune 1», «Comune 1»
-            senza = m.group(1) + " " + m.group(2)
-            coppie += [("[" + f[1:2].upper() + f[2:], o), (f.upper(), o), (senza, o), (senza[:1].upper() + senza[1:], o)]
+        if m:  # «[comune 1]» anche come «[Comune 1]», «[COMUNE 1]» e, per luoghi, «comune 1»
+            coppie += [("[" + f[1:2].upper() + f[2:], o), (f.upper(), o)]
+            # senza parentesi solo per i luoghi: «il telefono 1» o «la data 1» possono essere parole comuni
+            if m.group(1) in ("comune", "indirizzo", "luogo", "cap"):
+                senza = m.group(1) + " " + m.group(2)
+                coppie += [(senza, o), (senza[:1].upper() + senza[1:], o)]
     viste, uniche = set(), []
     for f, o in sorted(coppie, key=lambda c: -len(c[0])):
         if _norm(f) not in viste:
@@ -1944,8 +2142,14 @@ def ripristina(percorso, percorso_tabella, nome_file=None, uscita=None, riservat
     estranei = sorted({w for w in re.findall(r"(?<!\w)(?:%s)(?!\w)" % "|".join(sorted(scuola, key=len, reverse=True)), testo)
                        if w.lower() not in noti})
     estranei += sorted(set(m for m in re.findall(r"Persona [A-Z]\b|Società \d+", testo) if m.lower() not in noti))
-    generici = len(re.findall(r"(?i)(?:ad esempio|per esempio|es\.|ipotesi|supponiamo|poniamo)[^.\n]{0,80}?"
-                              r"(?<!\w)(?:%s)(?!\w)" % "|".join(sorted(scuola, key=len, reverse=True)), prima))
+    alt = "|".join(sorted(scuola, key=len, reverse=True))
+    generici = len(re.findall(r"(?i)(?:ad esempio|per esempio|es\.|ipotesi|supponiamo|poniamo|in generale|"
+                              r"in astratto|qualora|immaginiamo)[^.\n]{0,80}?(?<!\w)(?:%s)(?!\w)" % alt, prima))
+    # «se Tizio vende a Caio»: un nome di scuola assegnato nella stessa frase di uno che la tabella non conosce
+    for frase in re.split(r"(?<=[.!?;])\s+", prima):
+        nomi = set(re.findall(r"(?<!\w)(?:%s)(?!\w)" % alt, frase))
+        if any(n.lower() in noti for n in nomi) and any(n.lower() not in noti for n in nomi):
+            generici += 1
     if riservato:
         print("RIPRISTINATI: %d sostituzioni di %d nomi o dati" % (sum(conta.values()), len(conta)))
     else:
