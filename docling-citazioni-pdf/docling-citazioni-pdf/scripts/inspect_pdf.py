@@ -124,6 +124,9 @@ def main():
         result = inspect_pdf(args.pdf, args.pages)
         payload = json.dumps(result, ensure_ascii=False, indent=2) + '\n'
         if args.output:
+            # Windows would create the target of a dangling symlink: refuse any existing name.
+            if os.path.lexists(args.output):
+                raise FileExistsError(f'output_already_exists: {args.output.name}')
             with open(args.output, 'x', encoding='utf-8',
                       opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
                 stream.write(payload)

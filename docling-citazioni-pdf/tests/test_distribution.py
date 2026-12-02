@@ -19,7 +19,7 @@ class DistributionTests(unittest.TestCase):
         self.assertTrue(description)
 
     def test_archive_contains_exact_sources_without_runtime_artifacts(self):
-        expected = {str(path.relative_to(ROOT)): path.read_bytes()
+        expected = {path.relative_to(ROOT).as_posix(): path.read_bytes()  # Zip names use '/'.
                     for path in SKILL.rglob('*') if path.is_file()
                     and not {'__pycache__', '__MACOSX', '.DS_Store'}.intersection(path.parts)
                     and path.suffix != '.pyc'}

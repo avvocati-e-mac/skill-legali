@@ -96,7 +96,8 @@ def default_output(pdf):
 
 
 def refuse_alias(output, source):
-    if output.exists():
+    # lexists also catches dangling symlinks, which Windows would follow on creation.
+    if os.path.lexists(output):
         raise FileExistsError(f'output_exists_never_overwritten: {output.name}')
     if output.resolve() == source.resolve():
         raise ValueError('output_must_differ_from_original')

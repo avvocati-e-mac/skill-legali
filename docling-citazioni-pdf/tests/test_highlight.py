@@ -231,6 +231,17 @@ class HighlightLiveTests(unittest.TestCase):
         self.assertEqual(output.read_bytes(), b'existing')
         self.assertEqual(subprocess.run(command + ['--output', str(self.dir/'alias.pdf'), '--report', str(FIXTURE)],
                                         capture_output=True).returncode, 2)
+        dangling, absent = self.dir/'orfano.pdf', self.dir/'non-deve-esistere.pdf'
+        try:
+            dangling.symlink_to(absent)
+        except OSError:
+            pass  # Symlinks not permitted on this machine.
+        else:
+            alt0 = self.quotes([{'id': 'C01', 'quote': 'consegna avvenuta', 'pages': [2]}])
+            refused = subprocess.run([sys.executable, '-B', str(SCRIPT), '--pdf', str(FIXTURE), '--quotes',
+                                      str(alt0), '--output', str(dangling)], capture_output=True)
+            self.assertEqual(refused.returncode, 2)
+            self.assertFalse(absent.exists())
         alt = self.quotes([{'id': 'C01', 'quote': 'consegna avvenuta', 'pages': [2]}])
         done = subprocess.run([sys.executable, '-B', str(SCRIPT), '--pdf', str(FIXTURE), '--quotes', str(alt),
                                '--output', str(self.dir/'nuovo.pdf'), '--report', str(report)], capture_output=True)

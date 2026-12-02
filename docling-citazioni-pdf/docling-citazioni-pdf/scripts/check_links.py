@@ -238,6 +238,9 @@ def main():
     try:
         payload = json.dumps(check(args.document), ensure_ascii=False, indent=2) + '\n'
         if args.output:
+            # Windows would create the target of a dangling symlink: refuse any existing name.
+            if os.path.lexists(args.output):
+                raise FileExistsError(f'output_already_exists: {args.output.name}')
             with open(args.output, 'x', encoding='utf-8') as stream:
                 stream.write(payload)
         else:

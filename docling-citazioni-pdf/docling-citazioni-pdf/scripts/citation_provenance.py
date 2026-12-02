@@ -423,6 +423,9 @@ def main():
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             try:
+                # Windows would create the target of a dangling symlink: refuse any existing name.
+                if os.path.lexists(args.output):
+                    raise FileExistsError(str(args.output))
                 with open(args.output, 'x', encoding='utf-8',
                           opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
                     stream.write(text)
