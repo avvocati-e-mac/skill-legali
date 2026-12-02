@@ -99,6 +99,25 @@ sfogli il file dall'inizio. Un numero stampato sulla pagina può essere diverso:
 la terza pagina del PDF potrebbe riportare «41». L'assistente deve distinguere
 le due numerazioni e può usare quella stampata se l'ha controllata e glielo chiedi.
 
+## Evidenziare i passi citati e collegare le pagine
+
+Se lo chiedi, per esempio con «evidenzia nel PDF i passi citati nel memo»,
+l'assistente crea una **copia** del PDF con i passaggi evidenziati in giallo:
+`contratto.pdf` diventa `contratto.evidenziato.pdf`, nella stessa cartella.
+L'originale non viene toccato. Vengono evidenziati solo i passi ritrovati una
+sola volta, parola per parola; quelli ambigui o non trovati vengono elencati.
+
+Le citazioni del memo possono diventare **link** che aprono la copia alla pagina
+giusta. Un controllo automatico verifica che file e pagine esistano davvero e
+segnala, per esempio, un link che funziona sul Mac ma non funzionerebbe su un
+altro computer. Alcune app, come Anteprima o Word, possono aprire il PDF alla
+prima pagina anche con il link corretto. Per questo la citazione scritta
+«(p. 4)» resta sempre nel testo.
+
+Per un PDF firmato digitalmente la copia evidenziata è solo una copia di lavoro:
+la firma va verificata sull'originale. Le scansioni senza testo non si possono
+evidenziare con questo metodo.
+
 ## Che cosa viene controllato e che cosa resta da verificare
 
 Il riferimento di pagina dato da Docling è come un **segnalibro provvisorio**:
@@ -234,6 +253,11 @@ o il collegamento mancano, la skill aiuta a individuare il problema e prepara
 la procedura adatta. La disponibilità del collegamento dipende dall'applicazione
 che usi: installare una skill non concede da solo accesso ai file del computer.
 
+Per evidenziare i PDF servono due piccoli componenti gratuiti (`pypdfium2` e
+`pypdf`). Se mancano, l'assistente **non li installa da solo**: ti spiega
+cosa manca, perché serve, dove verrà messo e con quale comando, come annullare
+e cosa puoi fare senza installare nulla. Poi aspetta il tuo sì.
+
 La [guida di installazione](docling-citazioni-pdf/references/installazione.md)
 contiene i passaggi tecnici per l'installazione standard ufficiale di Docling
 MCP. Puoi seguirla con l'assistente o affidarla a chi cura i computer dello
@@ -259,7 +283,9 @@ python3 -B -m unittest discover -s docling-citazioni-pdf/tests -v
 ```
 
 I requisiti delle prove facoltative sono indicati nel rapporto. Non usare
-fascicoli riservati nei test pubblici.
+fascicoli riservati nei test pubblici. GitHub Actions esegue la stessa suite su
+Windows, Linux e macOS a ogni modifica della skill
+(`.github/workflows/docling-tests.yml`).
 
 Fonti per l'installazione delle skill: [Codex](https://learn.chatgpt.com/docs/build-skills)
 e [Claude Code](https://code.claude.com/docs/en/skills).

@@ -1,3 +1,78 @@
+# Evidenziazione dei passi citati, link e portabilità — 2 dicembre 2026
+
+Esito: **97 test superati** sul Mac di sviluppo, sia con `pypdfium2` e `pypdf`
+installati in un ambiente di prova sia senza (in quel caso 14 test vengono
+saltati in modo esplicito). La stessa suite è stata eseguita con GitHub Actions
+su **Windows, Linux (Ubuntu) e macOS con Python 3.10 e 3.13**: 97 test superati
+su ogni job concluso, compresi i test nuovi, senza salti.
+
+## Origine
+
+La funzione deriva da due blocchi di istruzioni della skill `pdf` di Hermes, che
+non avevano script: evidenziazione con PyMuPDF e regole per i link alle pagine.
+Qui è stata reimplementata con `pypdfium2` (posizione dei caratteri) e `pypdf`
+(oggetti PDF), entrambe con licenze permissive, invece di PyMuPDF (AGPL).
+
+## Cosa è stato verificato
+
+- **Copia evidenziata** (`highlight_pdf_quotes.py`): evidenzia solo i passi con
+  riscontro unico sul livello testo. Ambigui, non trovati e confini incerti
+  vengono saltati ed elencati; se non c'è alcun passo utile, la copia non viene
+  creata. Coperti: un passo che va a capo e prosegue nella pagina successiva
+  (un'annotazione per pagina), pagina ruotata, MediaBox/CropBox spostati, PDF
+  con tabella dei riferimenti classica o in stream, annotazioni e metadati già
+  presenti, PDF cifrato rifiutato, firma digitale segnalata. Il testo sotto ogni
+  evidenziazione viene riletto con PDFium e confrontato con il passo.
+- **Originale intatto**: la copia è un aggiornamento incrementale e l'originale
+  ne è il prefisso identico byte per byte. La prima versione usava
+  `PdfWriter(incremental=True)` di pypdf. Su un file con tabella classica
+  aggiungeva un xref stream e perdeva `/Info`; PDFKit di Apple segnalava
+  «invalid cross-reference stream». Lo script ora scrive in proprio la sezione
+  dei riferimenti, dello stesso tipo dell'originale. `qpdf --check` non
+  segnala errori su entrambi i tipi e PDFKit apre i file senza errori.
+- **Controllo visivo**: la pagina evidenziata del PDF sintetico è stata resa
+  con PDFium e con PDFKit di Apple (il motore di Anteprima) e **guardata**.
+  L'evidenziazione è allineata al passo e il testo sotto resta leggibile. Gli
+  altri lettori (Acrobat, browser, Windows) non sono stati ispezionati
+  visivamente.
+- **Controllo dei link** (`check_links.py`), su .md, .docx e .pdf: file
+  mancanti, pagine fuori intervallo, differenze di maiuscole o di forma
+  Unicode, percorsi assoluti o con `\`. Prova completa con Pandoc: il memo
+  `.docx` risulta corretto. Il memo `.pdf` prodotto con XeLaTeX ha `/GoToR` con
+  `%20` letterale nel nome e destinazione con nome `page=2`. Il controllo
+  segnala entrambi i difetti; la skill non li corregge automaticamente e la
+  guida lo dichiara.
+- **Consenso alle installazioni**: un test verifica che la guida contenga le
+  sei informazioni da dare all'utente e l'attesa di un sì esplicito, e che
+  `SKILL.md` e `installazione.md` rimandino a questa procedura.
+
+## Difetti emersi su Windows e corretti
+
+La prima esecuzione su Windows ha fatto emergere due difetti presenti anche
+nel codice precedente:
+
+1. Aprire in modalità «solo file nuovo» un collegamento simbolico orfano crea
+   su Windows il file di destinazione, mentre macOS e Linux rifiutano. Tutti gli
+   script che scrivono report o copie controllano ora `os.path.lexists` prima di
+   aprire.
+2. Il checkout Windows convertiva gli a capo in CRLF e i sorgenti non
+   coincidevano più con l'archivio `.skill`. Il `.gitattributes` della skill
+   impone LF; il test dell'archivio confronta i percorsi in forma POSIX.
+
+## Limiti non coperti
+
+- Nessuna prova di clic su un link nelle app reali (Anteprima, Word, Acrobat,
+  browser). Il controllo dimostra che file e pagina esistono, non che il
+  lettore segua `#page=N`.
+- Nessun PDF reale firmato digitalmente: la presenza della firma è simulata con
+  `/SigFlags`. La validità della firma dopo l'aggiornamento incrementale non è
+  stata verificata con un validatore di firme.
+- Scansioni senza livello testo, parole sillabate a fine riga e numeri di
+  pagina in mezzo al passo non vengono evidenziati: risultano `text_not_found`
+  per scelta.
+- La procedura di consenso è un'istruzione per l'assistente: è stata verificata
+  sul testo, non con prove di comportamento su più modelli.
+
 # Modalità remota opzionale e verifica del pacchetto — 29 ottobre 2026
 
 Esito: **74 test superati**. I 71 controlli precedenti sono conservati; tre
