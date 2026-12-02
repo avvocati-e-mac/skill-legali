@@ -21,18 +21,17 @@ Confronto livello D sui 19 tipi di atto (semi 1-19, motore attuale, 2026-12-02):
   ~97% sui completati, negativi 84/85, 90-234 s/doc. Decisione: Qwen 35B A3B predefinito; ds4 solo secondo parere.
 - 8 residui su 12 di Qwen sono numeri di pratica interni («2024/0062-MO», «M-61262»): serve una regola fissa nel motore.
 
-## Residui aperti (da fare)
-0. Regola per i numeri di pratica dello studio (anno/numero-SIGLA, matricole «M-61262»).
-1. Città di nascita che sono anche sede di un tribunale citato (Brescia, Genova, Venezia): il motore le tratta come
-   sede d'ufficio. In `test_soglie.py` ho tollerato 5 negativi persi e soglie 0.995: riportarle a 1.0 dopo il fix.
-2. Scansioni OCR: numeri di documento con lettere confuse («SN4529lNH», «MD3229SJB») non riconosciuti.
-3. Aggiornare `TEST-REPORT.md` con queste misure, il livello D e lo stato del red team.
-4. ai4privacy (consenso al download dato): `ai4privacy/open-pii-masking-500k-ai4privacy`, licenza CC-BY-4.0 ma
-   soggetta anche alla Llama Community License → solo uso locale, dati fuori dal repo (scratchpad), script di
-   misura della copertura sul sottoinsieme italiano.
-5. Misura finale sull'insieme di verifica (una sola volta, a fine lavoro) e rapporto all'utente in italiano semplice.
-6. Livello D ripetuto con il motore attuale (consenso già dato; il modello è stato spento:
-   `python3 anonimizza/scripts/modello_locale.py cerca`, poi `avvia --gguf <Qwen> --conferma`).
+## Fatto dopo il primo handoff
+Numeri di pratica, matricole, «Tribunale di Padova» protetto, città dopo l'indirizzo, documenti con cifre OCR, codici
+alfanumerici senza etichetta, partita IVA con IT, carte (Luhn), cascina/vocabolo. Città sede esclusa dai luoghi di
+nascita casuali del generatore. Soglie piene su 190 documenti (100%, 1020/1020). ai4privacy: `tests/ai4privacy.py`,
+dati in scratchpad (fuori repo), 68,3% totale (vedi TEST-REPORT). TEST-REPORT aggiornato.
+
+## Da fare
+1. Prova ds4 con `--timeout 1800` sui 19 tipi (lanciata in background il 2026-12-02 sera, risultati in
+   scratchpad `ds4_19b.txt`); poi Qwen 35B A3B di nuovo sui 19 tipi con il motore attuale per il confronto finale.
+2. Misura finale sull'insieme di verifica, una sola volta: `misura.py --insieme verifica`.
+3. Restano aperti: «v. Roma 7»; date e città senza contesto (scelta di progetto, da discutere con l'utente).
 
 ## Regole
 Dopo ogni modifica al motore: rigenerare `anonimizza.skill` (`zip -qrD anonimizza.skill anonimizza -x '*/__pycache__/*' '*.DS_Store'`),
