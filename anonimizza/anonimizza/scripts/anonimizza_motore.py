@@ -195,7 +195,7 @@ RILEVATORI = [
                         r"[A-Z0-9]+)(?![\w@:]|[./\-]\w)"), [(1, "[codice]")], None),
     ("rg_dopo", _c(r"(?<![\w/])(\d{1,7}\s*/\s*\d{2,4})(?=\s*/?\s*(?i:r\.?\s?g\.?\s?(?:n\.?\s?r\.?|e\.?|a\.?\s?c\.?|"
                    r"l\.?|gip|gup|dib\.?)?|rgnr|rge|v\.\s?g\.|vg|r\.?\s?f\.?)(?![\w]))"), [(1, "[numero R.G.]")], None),
-    ("data_nascita", _c(rf"(?i:nat[oa]|nati|nate)(?:\s+(?i:a|in)\s+{COMUNE}{PROV})?\s*,?\s*"
+    ("data_nascita", _c(rf"(?<!\w)(?i:nat[oa]|nati|nate)(?:\s+(?i:a|in)\s+{COMUNE}{PROV})?\s*,?\s*"
                         rf"(?i:il|in\s+data|in\s+data\s+del|l['’])\s*({DATA})"), [(1, "[data]")], None),
     ("data_nascita_n", _c(r"(?<!\w)(?:n\.|n\.\s?il)\s*([0-3]?\d/[01]?\d/(?:19|20)?\d\d)(?![\d/])"),
      [(1, "[data]")], "data_valida"),
@@ -207,11 +207,11 @@ RILEVATORI = [
     ("cap_comune", _c(rf"(?<![\w.,])(\d{{5}})(?![\w.,])\s*[-–]?\s*({COMUNE}{PROV})"),
      [(1, "[cap]"), (2, "[comune]")], "cap"),
     ("cap", _c(r"(?i:c\.?a\.?p\.?)\s*[:.]?\s*(\d{5})(?!\d)"), [(1, "[cap]")], None),
-    ("comune_ctx", _c(rf"(?i:nat[oa]|nati|nate|resident[ei]|domiciliat[oaie](?:\s+elettivamente)?|"
+    ("comune_ctx", _c(rf"(?<!\w)(?i:nat[oa]|nati|nate|resident[ei]|domiciliat[oaie](?:\s+elettivamente)?|"
                       rf"elettivamente\s+domiciliat[oaie]|con\s+sede(?:\s+legale|\s+operativa|\s+amministrativa)?|"
                       rf"sede\s+(?:legale|operativa)|abitante)\s+(?i:a|in|nel\s+comune\s+di)\s+({COMUNE}{PROV})"),
      [(1, "[comune]")], None),
-    ("comune_nascita", _c(rf"(?i:nat[oa]|nati|nate)\s+(?i:il|in\s+data|in\s+data\s+del)\s*{DATA}\s*,?\s+"
+    ("comune_nascita", _c(rf"(?<!\w)(?i:nat[oa]|nati|nate)\s+(?i:il|in\s+data|in\s+data\s+del)\s*{DATA}\s*,?\s+"
                           rf"(?i:a|in)\s+({COMUNE}{PROV})"), [(1, "[comune]")], None),
     ("documento_cie", _c(r"(?<![A-Za-z0-9])[A-Z]{2}\d{5}[A-Z]{2}(?![A-Za-z0-9])"), [(0, "[documento]")], None),
     ("url_social", _c(r"(?i)(?<![\w@/.])(?:https?://)?(?:[a-z0-9-]+\.)*(?:facebook|linkedin|instagram|twitter|x|"

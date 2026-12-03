@@ -142,5 +142,14 @@ class Riservato(unittest.TestCase):
         self.assertIn("ESITO: ANALISI COMPLETATA", out)
 
 
+class NatoAInizioParola(unittest.TestCase):
+    def test_consegnata_a_non_e_luogo_di_nascita(self):
+        # «conseg-nata a Mevia»: senza confine di parola il controllo finale bloccava il file per un pseudonimo
+        self.assertEqual(M.rileva("La copia è stata consegnata a Mevia; l'originale resta allo studio."), [])
+        segn = [x[2] for x in M.rileva("Anna, nata a Brescia il 3 marzo 1980.")]
+        self.assertIn("[comune]", segn)
+        self.assertIn("[data]", segn)
+
+
 if __name__ == "__main__":
     unittest.main()
