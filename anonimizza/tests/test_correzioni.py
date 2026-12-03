@@ -345,3 +345,84 @@ class RiletturaAPezzi(unittest.TestCase):
         self.assertEqual(trovati, ["Beta S.r.l.", "Rossi"])   # Beta non è stata assegnata: è una società vera
         senza = [t for t, _ in M.ricontrolla_blocco("u", None, b)]
         self.assertEqual(senza, ["Rossi"])
+
+
+class ImmaginiTolte(unittest.TestCase):
+    """Immagini sostituite da un riquadro vuoto, testi alternativi cancellati, oggetti incorporati tolti."""
+
+    W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' \
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' \
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' \
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' \
+        'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" ' \
+        'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
+
+    def _docx(self, p):
+        import zipfile
+        corpo = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document %s><w:body>'
+                 '<w:p><w:r><w:t>La sig.ra Lucia Marchetti firma.</w:t></w:r></w:p>'
+                 '<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="Immagine 1" descr="Firma di Lucia Marchetti"/>'
+                 '<a:graphic><a:graphicData><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="firma.jpg" '
+                 'descr="Firma di Lucia Marchetti"/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId5"/></pic:blipFill>'
+                 '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
+                 '<w:p><w:r><w:object><v:shape id="s1"><v:imagedata r:id="rId5" o:title="Marchetti"/></v:shape>'
+                 '<o:OLEObject r:id="rId6"/></w:object></w:r></w:p>'
+                 '</w:body></w:document>') % self.W
+        rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+                'Target="media/image1.jpeg"/>'
+                '<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" '
+                'Target="embeddings/Foglio1.xlsx"/></Relationships>')
+        tipi = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                '<Default Extension="jpeg" ContentType="image/jpeg"/>'
+                '<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>'
+                '<Override PartName="/word/document.xml" '
+                'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        radice = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+                  'officeDocument" Target="word/document.xml"/></Relationships>')
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("[Content_Types].xml", tipi)
+            z.writestr("_rels/.rels", radice)
+            z.writestr("word/document.xml", corpo)
+            z.writestr("word/_rels/document.xml.rels", rels)
+            z.writestr("word/media/image1.jpeg", b"\xff\xd8\xff\xe0 foto di Lucia Marchetti")
+            z.writestr("word/embeddings/Foglio1.xlsx", b"PK Marchetti Lucia 12345")
+
+    DATI = {"persone": [{"nome": "Lucia", "cognome": "Marchetti", "genere": "F", "ruolo": "parte", "varianti": []}],
+            "societa": [], "ignora": [], "altri": []}
+
+    def test_immagini_e_incorporati_tolti(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.docx"
+            self._docx(p)
+            _, out = esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d)
+            self.assertIn("TUTTI I CONTROLLI SUPERATI", out)
+            self.assertIn("immagini tolte 1", out)
+            with zipfile.ZipFile(Path(d) / "atto_ANON.docx") as z:
+                nomi = z.namelist()
+                tutto = b"".join(z.read(n) for n in nomi)
+                rels = z.read("word/_rels/document.xml.rels").decode()
+                tipi = z.read("[Content_Types].xml").decode()
+            self.assertNotIn(b"Marchetti", tutto)
+            self.assertEqual([n for n in nomi if n.startswith("word/media/")], ["word/media/rimossa1.png"])
+            self.assertFalse([n for n in nomi if n.startswith("word/embeddings/")])
+            self.assertIn('Target="media/rimossa1.png"', rels)
+            self.assertNotIn("Foglio1", rels)
+            self.assertIn('Extension="png"', tipi)
+
+    def test_tieni_immagini(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.docx"
+            self._docx(p)
+            _, out = esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d, tieni_immagini=True)
+            with zipfile.ZipFile(Path(d) / "atto_ANON.docx") as z:
+                self.assertIn("word/media/image1.jpeg", z.namelist())
+            self.assertIn("guardali a vista", out)

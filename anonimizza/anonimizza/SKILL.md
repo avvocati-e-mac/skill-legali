@@ -25,6 +25,9 @@ Regole che valgono ovunque:
 - Il file `_TABELLA.json` contiene i dati veri: resta sul computer, non va mai inviato al cloud.
 - **Il risultato va sempre controllato da una persona**, con la scheda `_REVISIONE.md`. Nessuno strumento garantisce
   un documento anonimo.
+- Nei file Word le immagini (loghi, firme scansionate, foto) diventano riquadri vuoti e gli oggetti incorporati
+  vengono tolti. Per tenerli serve `--tieni-immagini` (o `tieni_immagini=True`), su richiesta dell'utente: vanno poi
+  controllati a vista.
 - Mai scaricare modelli, installare programmi o avviare un modello senza un sì esplicito dell'utente.
 
 ## Scegli il ramo secondo il programma in uso

@@ -771,7 +771,7 @@ def _leggi_zip(percorso):
 
 
 def _scrivi_zip(percorso, ordine, files):
-    nomi = [n for n in ordine if n in files]
+    nomi = [n for n in ordine if n in files] + [n for n in files if n not in ordine]   # parti nuove in coda
     if "[Content_Types].xml" in nomi:
         nomi.remove("[Content_Types].xml")
         nomi.insert(0, "[Content_Types].xml")
@@ -892,6 +892,77 @@ def _pulisci(ordine, files):
     rap["incorporati"] = len([n for n in files if n.startswith("word/embeddings/")]) + \
         sum(_xml(files, n).count("<w:altChunk") for n in _parti_testo(files))
     return rap
+
+
+# immagine neutra 1×1 trasparente: prende il posto di foto, firme scansionate, loghi
+_PNG_VUOTO = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478"
+                           "da63fcff1f00030301ff8a3f68c80000000049454e44ae426082")
+
+
+def _togli_testi_alternativi(files):
+    """Cancella descrizioni e titoli di immagini e forme («Firma di Mario Rossi»): sono testo nascosto."""
+    for n in _parti_testo(files):
+        x = _xml(files, n)
+        nx = x
+        for _ in range(2):   # descr e title possono esserci entrambi
+            nx = re.sub(r'(<(?:wp:docPr|pic:cNvPr|wps:cNvPr|wpg:cNvPr)\b[^>]*?)\s(?:descr|title)="[^"]*"',
+                        r"\1", nx)
+            nx = re.sub(r'(<v:(?:shape|imagedata|rect|group)\b[^>]*?)\s(?:alt|o:title)="[^"]*"', r"\1", nx)
+        if nx != x:
+            files[n] = nx.encode("utf-8")
+
+
+def _togli_immagini(files):
+    """Sostituisce ogni immagine del .docx con un'immagine vuota, cancella i testi alternativi e toglie gli
+    oggetti incorporati (fogli, PDF, altri documenti). Restituisce (immagini, incorporati) tolti."""
+    media = sorted(n for n in files if n.startswith("word/media/"))
+    nuovi = {}
+    for i, n in enumerate(media, 1):
+        nuovi[n] = "word/media/rimossa%d.png" % i
+        del files[n]
+        files[nuovi[n]] = _PNG_VUOTO
+    # oggetti incorporati: le parti in word/embeddings e i contenuti «altChunk» (HTML, RTF, altri .docx)
+    da_togliere = [n for n in files if n.startswith("word/embeddings/")]
+    incorporati = len(da_togliere)
+    for rn in [n for n in files if n.endswith(".rels")]:
+        cartella = posixpath.dirname(posixpath.dirname(rn))
+        x = _xml(files, rn)
+
+        def rinomina(m):
+            rel = m.group(0)
+            tg = re.search(r'Target="([^"]*)"', rel)
+            if not tg or 'TargetMode="External"' in rel:
+                return rel
+            assoluto = tg.group(1).startswith("/")
+            pt = tg.group(1).lstrip("/") if assoluto else posixpath.normpath(posixpath.join(cartella, tg.group(1)))
+            if "/aFChunk" in rel:
+                da_togliere.append(pt)
+                return rel
+            if pt in nuovi:
+                nt = "/" + nuovi[pt] if assoluto else posixpath.relpath(nuovi[pt], cartella or ".")
+                return rel.replace(tg.group(0), 'Target="%s"' % nt)
+            return rel
+        nx = re.sub(r"<Relationship\b[^>]*/>", rinomina, x)
+        if nx != x:
+            files[rn] = nx.encode("utf-8")
+    incorporati += sum(1 for n in da_togliere if not n.startswith("word/embeddings/"))
+    for n in _parti_testo(files):
+        x = _xml(files, n)
+        nx = re.sub(r"<w:object\b.*?</w:object>", "<w:t>[oggetto incorporato rimosso]</w:t>", x, flags=re.S)
+        nx = re.sub(r"<w:altChunk\b[^>]*/>",
+                    "<w:p><w:r><w:t>[contenuto incorporato rimosso]</w:t></w:r></w:p>", nx)
+        nx = re.sub(r"<c:externalData\b[^>]*/>|<c:externalData\b.*?</c:externalData>", "", nx, flags=re.S)
+        if nx != x:
+            files[n] = nx.encode("utf-8")
+    _togli_parti(files, da_togliere)
+    if media and "[Content_Types].xml" in files:
+        x = _xml(files, "[Content_Types].xml")
+        for n in media:
+            x = re.sub(r'<Override\b[^>]*PartName="/' + re.escape(n) + r'"[^>]*/>', "", x)
+        if not re.search(r'<Default\b[^>]*Extension="png"', x, re.I):
+            x = x.replace("</Types>", '<Default Extension="png" ContentType="image/png"/></Types>')
+        files["[Content_Types].xml"] = x.encode("utf-8")
+    return len(media), incorporati
 
 
 # ─────────────────────────── segmenti di testo ───────────────────────────
@@ -1821,7 +1892,8 @@ def _controlli(percorso_out, coppie, ignora, fittizi):
     return errori, note
 
 
-def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, stile="scuola", tabella=None):
+def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, stile="scuola", tabella=None,
+               tieni_immagini=False):
     """FASE 2. Crea <nome>_ANON.<estensione> e <nome>_TABELLA.json nella cartella di uscita.
     Accetta .docx, .md (anche .pagine.md di Docling) e .txt. Con riservato=True sullo schermo vanno solo
     conteggi e i dettagli finiscono nella scheda locale <nome>_REVISIONE.md."""
@@ -1840,6 +1912,12 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
         print("ERRORE: %s." % e)
         return
     rap = doc.rap
+    tolte = (0, 0)
+    if doc.tipo == "docx":
+        _togli_testi_alternativi(doc.files)
+    if doc.tipo == "docx" and not tieni_immagini:
+        tolte = _togli_immagini(doc.files)
+        rap = dict(rap, immagini=0, incorporati=0)
     testi = doc.testi()
     testo_doc = "\n".join(t for _, t in testi)
 
@@ -1986,13 +2064,18 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
         if rap["immagini"] or rap["incorporati"]:
             da_controllare.append("immagini %d e oggetti incorporati %d: non vengono trattati, guardali a vista"
                                   % (rap["immagini"], rap["incorporati"]))
+        if any(tolte):
+            da_controllare.append("immagini %d sostituite da un riquadro vuoto e oggetti incorporati %d tolti (loghi, "
+                                  "firme, foto, allegati): se servono, aggiungili a mano dopo averli controllati"
+                                  % tolte)
         righe = [
             "PERSONE: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_p) or "nessuna"),
             "SOCIETÀ: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_s) or "nessuna"),
             "SEGNAPOSTO: " + (", ".join("%s %d" % kv for kv in sorted(conta.items())) or "nessuno"),
             "PULIZIA: revisioni %d accettate, commenti %d eliminati, metadati %s%s"
             % (rap["revisioni"], rap["commenti"], "puliti" if rap["metadati"] or rap["autori"] else "già vuoti",
-               "".join(", %s %d" % kv for kv in sorted(doc.conta.items()) if kv[1])),
+               "".join(", %s %d" % kv for kv in sorted(doc.conta.items()) if kv[1])
+           + (", immagini tolte %d, oggetti incorporati tolti %d" % tolte if any(tolte) else "")),
         ]
         if da_controllare:
             righe.append("DA CONTROLLARE (%d):" % len(da_controllare))
@@ -2535,6 +2618,8 @@ def main(argv=None):
     n.add_argument("--riservato", action="store_true")
     n.add_argument("--stile", choices=("scuola", "codici"), default="scuola")
     n.add_argument("--tabella", help="TABELLA di un altro file della stessa pratica")
+    n.add_argument("--tieni-immagini", action="store_true",
+                   help="lascia immagini e oggetti incorporati (vanno controllati a vista)")
     r = sub.add_parser("ripristina")
     r.add_argument("file")
     r.add_argument("--tabella", required=True)
@@ -2555,7 +2640,8 @@ def main(argv=None):
         return 0 if classifica(ns.file, ns.llm_url, modello=ns.modello, uscita=uscita, lotto=ns.lotto,
                                timeout=ns.timeout, consenti_remoto=ns.consenti_remoto) else 1
     elif ns.cmd == "anonimizza":
-        anonimizza(ns.file, ns.dati, uscita=uscita, riservato=ns.riservato, stile=ns.stile, tabella=ns.tabella)
+        anonimizza(ns.file, ns.dati, uscita=uscita, riservato=ns.riservato, stile=ns.stile, tabella=ns.tabella,
+                   tieni_immagini=ns.tieni_immagini)
     else:
         ripristina(ns.file, ns.tabella, uscita=uscita, riservato=ns.riservato, evidenzia=ns.evidenzia)
     return 0
