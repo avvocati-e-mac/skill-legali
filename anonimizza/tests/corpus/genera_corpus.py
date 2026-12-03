@@ -12,7 +12,7 @@ if str(QUI) not in sys.path:
 from docx_builder import costruisci_docx  # noqa: E402
 from md_builder import render_md, render_pagine  # noqa: E402
 
-PREFISSI = {"sviluppo": "sv", "verifica": "vf", "verifica2": "v2", "verifica3": "v3"}
+PREFISSI = {"sviluppo": "sv", "verifica": "vf", "verifica2": "v2", "verifica3": "v3", "verifica4": "v4"}
 
 
 def _modelli(insieme):
@@ -27,6 +27,9 @@ def _modelli(insieme):
         return m.MODELLI, m.SEMI_PREDEFINITI
     if insieme == "verifica3":   # terzo insieme di verifica (Codex), per la misura finale delle riletture
         import modelli_verifica3 as m
+        return m.MODELLI, m.SEMI_PREDEFINITI
+    if insieme == "verifica4":   # quarto insieme di verifica (Codex), per misurare le correzioni nate da verifica3
+        import modelli_verifica4 as m
         return m.MODELLI, m.SEMI_PREDEFINITI
     raise ValueError("insieme sconosciuto: %s" % insieme)
 
@@ -55,7 +58,7 @@ def genera(cartella_uscita, insieme="sviluppo", semi=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--uscita", required=True, help="cartella di destinazione")
-    ap.add_argument("--insieme", choices=["sviluppo", "verifica", "verifica2", "verifica3", "tutti"], default="tutti")
+    ap.add_argument("--insieme", choices=["sviluppo", "verifica", "verifica2", "verifica3", "verifica4", "tutti"], default="tutti")
     ap.add_argument("--semi", help="semi separati da virgola (predefiniti: dipende dall'insieme)")
     a = ap.parse_args(argv)
     semi = [int(x) for x in a.semi.split(",")] if a.semi else None
