@@ -230,9 +230,11 @@ RILEVATORI = [
     ("url_social", _c(r"(?i)(?<![\w@/.])(?:https?://)?(?:[a-z0-9-]+\.)*(?:facebook|linkedin|instagram|twitter|x|"
                       r"tiktok|youtube|threads|telegram|t|wa|github)\.(?:com|me|net)/[^\s<>()\[\]\"'«»]+"),
      [(0, "[url]")], None),
-    ("comune_via", _c(rf"(?<!\w)(?i:in|a)\s+({COMUNE}{PROV})\s*,?\s*(?=(?i:{VIA_PREF})\.?\s)"),
+    # «a Roma, via…» o «in Milano via…»: lo spazio o la virgola prima di «via» è obbligatorio («Persona A Mevia»)
+    ("comune_via", _c(rf"(?<!\w)(?i:in|a)\s+({COMUNE}{PROV})(?:\s*,\s*|\s+)(?=(?i:{VIA_PREF})\.?\s)"),
      [(1, "[comune]")], None),
-    ("telefono", _c(r"(?<![\w/.,+])(?:\+|00(?=39))?(?:39[\s.\-]?)?(?:3\d{2}|0\d{1,3}|\(0\d{1,3}\))(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
+    # una data «08.11.2027» non è un telefono che inizia con 08
+    ("telefono", _c(r"(?<![\w/.,+])(?!(?:0[1-9]|[12]\d|3[01])[./-](?:0[1-9]|1[0-2])[./-](?:19|20)\d{2}(?!\d))(?:\+|00(?=39))?(?:39[\s.\-]?)?(?:3\d{2}|0\d{1,3}|\(0\d{1,3}\))(?:[\s./-]?\d){5,8}(?![\w/]|[.,]\d)"),
      [(0, "[telefono]")], "tel"),
     # numeri esteri: «+49 30 123456», «+1 (415) 555-2671», «00 44 20 7946 0958», «(+1) 202-555-0143»
     ("telefono_estero", _c(r"(?<![\w+])(?:\(\+\d{1,3}\)|\+\d{1,3}|00[\s.]?(?!39)\d{1,3})(?:[\s.\-]?\(\d{1,4}\))?"

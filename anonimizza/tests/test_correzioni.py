@@ -204,3 +204,18 @@ class AltriAssenti(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FalsiPositiviVerifica3(unittest.TestCase):
+    """Difetti emersi sul terzo insieme di verifica (le correzioni andranno misurate su un insieme nuovo)."""
+
+    def test_data_con_punti_non_e_telefono(self):
+        for t in ["Data di riesame: 08.11.2027.", "entro il 02.03.2028 a pena di decadenza"]:
+            self.assertEqual([x for x in M.rileva(t) if x[2] == "[telefono]"], [], t)
+        self.assertTrue(any(x[2] == "[telefono]" for x in M.rileva("Tel. 02 7654 3210")))
+        self.assertTrue(any(x[2] == "[telefono]" for x in M.rileva("chiamare il 347.123.4567")))
+
+    def test_pseudonimo_che_finisce_con_via_non_e_comune(self):
+        self.assertEqual(M.rileva("Le stime sono espresse da Persona A Mevia con riserva."), [])
+        self.assertTrue(any(x[2] == "[comune]" for x in M.rileva("residente a Lodi, via Garibaldi 3")))
+        self.assertTrue(any(x[2] == "[comune]" for x in M.rileva("con sede in Lodi via Garibaldi 3")))
