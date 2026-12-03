@@ -28,7 +28,7 @@ import valutazione as V  # noqa: E402
 
 
 def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, timeout=300, semi=None,
-           secondo=False, cartella=None, solo_rilettura=False):
+           secondo=False, cartella=None, solo_rilettura=False, etichetta="modello"):
     M = V.carica_motore()
     suff = {"docx": ".docx", "md": ".md", "pagine.md": ".pagine.md"}[formato]
     misure, righe, misure1, allarmi = [], [], [], {"segnalati": 0, "falsi": 0, "esempi_falsi": []}
@@ -88,6 +88,9 @@ def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, t
                 except M.ErroreClassifica as e:
                     res = []
                     righe.append((gold["id"], "secondo passaggio fermato: %s" % e, 0))
+                if cartella:   # per combinare in seguito le segnalazioni di più rilettori
+                    (salvati / ("rilettura_%s.json" % etichetta)).write_text(
+                        json.dumps([t for t, _ in res], ensure_ascii=False), encoding="utf-8")
                 menzioni = [x for e in gold["entita"] for x in V.menzioni_attese(e, formato)]
                 for t, _tipo in res:
                     allarmi["segnalati"] += 1
@@ -144,6 +147,7 @@ def main():
     ap.add_argument("--cartella", help="cartella persistente: conserva corpus, DATI e primo _ANON")
     ap.add_argument("--solo-rilettura", action="store_true",
                     help="con --cartella: usa il primo passaggio salvato e fa solo la rilettura con questo modello")
+    ap.add_argument("--etichetta", default="modello", help="nome del rilettore nei file salvati in --cartella")
     ns = ap.parse_args()
     if ns.solo_rilettura and not ns.cartella:
         ap.error("--solo-rilettura richiede --cartella")
@@ -153,7 +157,7 @@ def main():
         return 2
     ris = esegui(url, ns.documenti, ns.formato, ns.insieme, ns.modello, timeout=ns.timeout,
                  semi=leggi_semi(ns.semi), secondo=ns.secondo_passaggio, cartella=ns.cartella,
-                 solo_rilettura=ns.solo_rilettura)
+                 solo_rilettura=ns.solo_rilettura, etichetta=ns.etichetta)
     ns.secondo_passaggio = ns.secondo_passaggio or ns.solo_rilettura
     agg, righe = ris[0], ris[1]
     if ns.secondo_passaggio:

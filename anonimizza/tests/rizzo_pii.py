@@ -109,15 +109,59 @@ def pezzi(file_json, modello, soglia, etichetta):
     print("FATTO: %d pezzi con etichetta %s" % (len(dati["pezzi"]), etichetta))
 
 
+def combina(cartella, fonti, modello, soglia, formato="docx"):
+    """Primo passaggio salvato da livello_d.py --cartella; unisce le segnalazioni dei rilettori indicati
+    (file rilettura_<nome>.json; «rizzo» è calcolato qui), ripseudonimizza e misura."""
+    import sys
+    import tempfile
+    sys.path[:0] = [str(QUI), str(QUI / "corpus")]
+    import valutazione as V
+    M = V.carica_motore()
+    R = Rizzo(modello, soglia) if "rizzo" in fonti else None
+    d = Path(cartella)
+    misure, segnalati, fermati = [], 0, []
+    for p in sorted((d / "primo").iterdir()):
+        gold = json.loads((d / "c" / (p.name + ".gold.json")).read_text(encoding="utf-8"))
+        an = next(p.glob("*_ANON*"))
+        trov = []
+        for f in fonti:
+            if f == "rizzo":
+                testo = "\n".join(t for _, t in M._Documento(str(an)).testi() if t.strip())
+                nuove = [t for b in M.blocchi_ricontrollo(testo) for t in filtra(M, b, R.entita(b))]
+            else:
+                nuove = json.loads((p / ("rilettura_%s.json" % f)).read_text(encoding="utf-8"))
+            trov += [t for t in nuove if t not in trov]
+        segnalati += len(trov)
+        dati = json.loads((p / "dati.json").read_text(encoding="utf-8"))
+        dati.setdefault("altri", [])
+        dati["altri"] += [{"testo": t, "segnaposto": "[dato riservato]"} for t in trov]
+        src = d / "c" / (p.name + "." + formato)
+        with tempfile.TemporaryDirectory() as o:
+            V.esegui_silenzioso(M.anonimizza, str(src), dati, nome_file=src.name, uscita=o, riservato=True)
+            prod = next(iter(sorted(Path(o).glob("*_ANON*"))), None)
+            if not prod:
+                fermati.append(p.name)
+                continue
+            misure.append(V.misura(gold, prod))
+    a = V.riassumi(misure)
+    print("| %s | %.1f%% | %s | %s | %d/%d | %d | %s |" % (
+        " + ".join(fonti) or "nessuna", 100 * a["richiamo_entita"], "%d/%d" % tuple(a["per_classe"]["diretto"]),
+        "%d/%d" % tuple(a["per_classe"]["indiretto"]), *a["negativi"], segnalati, ", ".join(fermati) or "-"))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("comando", choices=["pezzi"])
+    ap.add_argument("comando", choices=["pezzi", "combina"])
     ap.add_argument("file")
     ap.add_argument("--modello", default="~/.cache/anonimizza/rizzo-pii")
     ap.add_argument("--soglia", type=float, default=0.5)
     ap.add_argument("--etichetta", default="rizzo")
+    ap.add_argument("--fonti", default="rizzo", help="per «combina»: es. qwen,rizzo (file = cartella)")
     ns = ap.parse_args()
-    pezzi(ns.file, ns.modello, ns.soglia, ns.etichetta)
+    if ns.comando == "combina":
+        combina(ns.file, [f for f in ns.fonti.split(",") if f], ns.modello, ns.soglia)
+    else:
+        pezzi(ns.file, ns.modello, ns.soglia, ns.etichetta)
 
 
 if __name__ == "__main__":

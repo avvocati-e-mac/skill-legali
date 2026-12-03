@@ -79,6 +79,30 @@ cognomi isolati. Molte «segnalazioni non attese» non sono errori: luoghi minor
 Magnolie»), dati particolari (sindacato, religione) e resti di denominazioni («Alfa casanova srl») che il corpus non
 conta come entità ma che un avvocato vorrebbe vedere.
 
+## Secondo insieme di verifica (Codex GPT-6 Astra, 8 tipi di atto, 1 esemplare ciascuno)
+
+Misurato una volta prima di ogni correzione. Oracolo (DATI completi): docx 99,5%; md e pagine.md 0%, perché tutti
+gli 8 file sono stati bloccati: la regola «nata a» scattava dentro «conseg**nata a** Mevia» e il controllo
+finale scambiava lo pseudonimo per un comune. Corretto (confine di parola): 99,5% in tutti i formati.
+
+Livello D (docx), classificazione Qwen3.6-35B-A3B; 1 documento su 8 bloccato al primo passaggio (nessun file,
+escluso dalla media); rilettura come secondo passaggio, segnalazioni applicate come `[dato riservato]`:
+
+| Rilettura | Riconoscimento | Diretti | Indiretti | Negativi conservati | Segnalazioni |
+|---|---|---|---|---|---|
+| nessuna | 75,9% | 122/153 | 10/21 | 30/30 | 0 |
+| rizzo-pii | 85,1% | 136/153 | 12/21 | 28/30 | 23 |
+| Qwen | 82,2% | 130/153 | 13/21 | 28/30 | 17 |
+| ds4 | 83,9% | 130/153 | 16/21 | 30/30 | 19 |
+| Qwen + rizzo-pii | 87,9% | 140/153 | 13/21 | 26/30 | 37 |
+| ds4 + rizzo-pii | 89,7% | 139/153 | 17/21 | 28/30 | 40 |
+| Qwen + ds4 | 86,2% | 133/153 | 17/21 | 28/30 | 31 |
+| Qwen + ds4 + rizzo-pii | 90,2% | 140/153 | 17/21 | 26/30 | 50 |
+
+Il distacco dall'oracolo viene dai dati che l'avvocato indica a mano (codici di pratica e di protocollo insoliti,
+dati catastali, URL, coordinate, dati sanitari descritti a parole). rizzo-pii (0,4 s per pezzo) va in un ambiente
+Python separato e non fa parte della skill (`tests/rizzo_pii.py`). Campione piccolo: 7 documenti misurati.
+
 ## Red team alla cieca
 
 28 casi di pseudonimizzazione e 2 di ripristino, scritti da un agente che non vedeva il motore (`tests/red_team/casi.py`):
