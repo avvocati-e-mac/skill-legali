@@ -188,5 +188,19 @@ class DatiTecniciSenzaNome(unittest.TestCase):
         self.assertIn("normattiva.it", testo)
 
 
+class AltriAssenti(unittest.TestCase):
+    def test_segnalazione_con_pseudonimo_non_blocca(self):
+        # la rilettura del file pseudonimizzato può segnalare «Caia fermo»: nell'originale c'era il nome vero
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.md"
+            p.write_text("La sig.ra Lucia Marchetti fermo restando quanto sopra dichiara.\n", encoding="utf-8")
+            dati = {"persone": [{"nome": "Lucia", "cognome": "Marchetti", "genere": "F", "ruolo": "parte",
+                                 "varianti": []}], "societa": [], "ignora": [],
+                    "altri": [{"testo": "Caia fermo", "segnaposto": "[dato riservato]"}]}
+            _, out = esegui_silenzioso(M.anonimizza, str(p), dati, uscita=d)
+            self.assertIn("TUTTI I CONTROLLI SUPERATI", out)
+            self.assertNotIn("Marchetti", next(Path(d).glob("*_ANON*")).read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

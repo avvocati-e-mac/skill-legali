@@ -1887,7 +1887,13 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
     auto = {_norm(o).lower() for _, t in testi for _, _, _, o in rileva(t)}
     DATI = dict(DATI)
     DATI["altri"] = [x for x in (DATI.get("altri", []) or []) if _norm(x.get("testo", "")).lower() not in auto]
+    # un «altri» che non compare nel documento (per esempio una segnalazione della rilettura che contiene già uno
+    # pseudonimo: «Caia fermo») non ha nulla da sostituire; tenerlo farebbe scattare un falso residuo nel controllo
+    assenti = [x.get("testo", "") for x in DATI["altri"]
+               if x.get("testo", "").strip() and not re.search(_pattern(x["testo"].strip()), testo_doc, re.I)]
+    DATI["altri"] = [x for x in DATI["altri"] if x.get("testo", "") not in assenti]
     coppie, tab_p, tab_s, tab_a, ripr, note_p = _prepara(DATI, testo_doc, dubbi, stile=stile, precedente=precedente)
+    note_p += ["«%s» (in «altri») non compare nel documento: ignorato" % t for t in assenti]
     for w, f, giusto in varianti_ocr(testo_doc, tab_p):
         coppie.append((w, f))
         note_p.append("«%s» sembra «%s» letto male dall'OCR: sostituito con «%s», controlla" % (w, giusto, f))
