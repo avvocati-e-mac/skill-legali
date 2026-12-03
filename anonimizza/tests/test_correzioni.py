@@ -219,3 +219,36 @@ class FalsiPositiviVerifica3(unittest.TestCase):
         self.assertEqual(M.rileva("Le stime sono espresse da Persona A Mevia con riserva."), [])
         self.assertTrue(any(x[2] == "[comune]" for x in M.rileva("residente a Lodi, via Garibaldi 3")))
         self.assertTrue(any(x[2] == "[comune]" for x in M.rileva("con sede in Lodi via Garibaldi 3")))
+
+
+class ScritturaDopoIControlli(unittest.TestCase):
+    """Il file _ANON prende il nome definitivo solo dopo i controlli (red team di Astra)."""
+
+    DATI = {"persone": [{"nome": "Lucia", "cognome": "Marchetti", "genere": "F", "ruolo": "parte", "varianti": []}],
+            "societa": [], "ignora": [], "altri": []}
+
+    def test_riuscito_senza_file_temporanei(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.md"
+            p.write_text("La sig.ra Lucia Marchetti dichiara.\n", encoding="utf-8")
+            esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d)
+            nomi = sorted(x.name for x in Path(d).iterdir())
+            self.assertIn("atto_ANON.md", nomi)
+            self.assertFalse([n for n in nomi if n.startswith(".controllo_")], nomi)
+
+    def test_bloccato_non_lascia_anon_nemmeno_vecchio(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.md"
+            vecchio = Path(d) / "atto_ANON.md"
+            vecchio.write_text("giro precedente\n", encoding="utf-8")
+            p.write_text("La sig.ra Lucia Marchetti dichiara.\n", encoding="utf-8")
+            orig = M._controlli
+            M._controlli = lambda *a, **k: (["RESIDUO: prova"], [])
+            try:
+                _, out = esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d)
+            finally:
+                M._controlli = orig
+            self.assertIn("CONTROLLI FALLITI", out)
+            nomi = sorted(x.name for x in Path(d).iterdir())
+            self.assertFalse([n for n in nomi if "_ANON" in n or n.startswith(".controllo_")], nomi)
+            self.assertFalse([n for n in nomi if n.endswith("_TABELLA.json")], nomi)

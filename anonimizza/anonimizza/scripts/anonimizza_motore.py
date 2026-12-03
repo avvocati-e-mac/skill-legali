@@ -14,6 +14,7 @@ import json
 import os
 import posixpath
 import re
+import tempfile
 import sys
 import time
 import unicodedata
@@ -1919,90 +1920,100 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
     base = re.sub(r'[\[\]/\\:*?"<>|]', "", base).strip() or "documento"
     p_doc = os.path.join(uscita, base + "_ANON" + estensione)
     p_tab = os.path.join(uscita, base + "_TABELLA.json")
-    doc.scrivi(p_doc)
+    # il file prende il nome definitivo solo dopo i controlli: fino ad allora è un file temporaneo nascosto,
+    # così un agente o una sincronizzazione non possono prendere un _ANON che poi verrà bocciato
+    fd, p_prova = tempfile.mkstemp(prefix=".controllo_", suffix=estensione, dir=uscita)
+    os.close(fd)
+    try:
+        doc.scrivi(p_prova)
 
-    # 3. controlli sul file prodotto
-    fittizi = [t["fittizio"] for t in tab_p] + [t["fittizio"] for t in tab_s]
-    errori, note = _controlli(p_doc, coppie, ignora, fittizi)
-    # parole segnalate che il modello ha messo in «ignora»: è lì che un suo errore si nasconderebbe
-    classificati = set()
-    for p in DATI.get("persone", []) or []:
-        classificati.update(w.lower() for w in _token(p.get("nome", "") + " " + p.get("cognome", "") + " "
-                                                       + " ".join(p.get("varianti", []) or [])))
-    for x in DATI.get("societa", DATI.get("società", [])) or []:
-        classificati.update(w.lower() for w in _token(x.get("nome", "") + " " + " ".join(x.get("varianti", []) or [])))
-    for x in DATI.get("altri", []) or []:
-        classificati.update(w.lower() for w in _token(x.get("testo", "")))
-    ign_tok = {_senza_elisione(w).lower() for i in ignora for w in _token(i)} | {w.lower() for i in ignora for w in _token(i)}
-    # i termini definiti fra virgolette («l'“Operazione”») non sono nomi: non serve ricontrollarli
-    ignorate = [w for w in dubbi if w.lower() in ign_tok and w.lower() not in classificati
-                and not dubbi[w].get("definito")]
-    ignorate.sort(key=lambda w: (w.isupper(), w.lower()))
-    da_controllare = ["«%s» è stata ignorata — … %s …" % (w, dubbi[w]["contesto"]) for w in ignorate]
-    da_controllare += note_p + note
-    da_controllare += ["segnale %s: «%s» — … %s …" % (x["tipo"], x["testo"], x["contesto"])
-                       for _, t in testi for x in segnali(t)]
-    if errori:
-        os.remove(p_doc)
-        if riservato:
-            _scrivi_riservato(uscita, base + "_ERRORI.txt", "\n".join(errori))
-            print("RESIDUI O ERRORI: %d (dettagli nel file locale %s_ERRORI.txt)" % (len(errori), base))
+        # 3. controlli sul file prodotto
+        fittizi = [t["fittizio"] for t in tab_p] + [t["fittizio"] for t in tab_s]
+        errori, note = _controlli(p_prova, coppie, ignora, fittizi)
+        # parole segnalate che il modello ha messo in «ignora»: è lì che un suo errore si nasconderebbe
+        classificati = set()
+        for p in DATI.get("persone", []) or []:
+            classificati.update(w.lower() for w in _token(p.get("nome", "") + " " + p.get("cognome", "") + " "
+                                                           + " ".join(p.get("varianti", []) or [])))
+        for x in DATI.get("societa", DATI.get("società", [])) or []:
+            classificati.update(w.lower() for w in _token(x.get("nome", "") + " " + " ".join(x.get("varianti", []) or [])))
+        for x in DATI.get("altri", []) or []:
+            classificati.update(w.lower() for w in _token(x.get("testo", "")))
+        ign_tok = {_senza_elisione(w).lower() for i in ignora for w in _token(i)} | {w.lower() for i in ignora for w in _token(i)}
+        # i termini definiti fra virgolette («l'“Operazione”») non sono nomi: non serve ricontrollarli
+        ignorate = [w for w in dubbi if w.lower() in ign_tok and w.lower() not in classificati
+                    and not dubbi[w].get("definito")]
+        ignorate.sort(key=lambda w: (w.isupper(), w.lower()))
+        da_controllare = ["«%s» è stata ignorata — … %s …" % (w, dubbi[w]["contesto"]) for w in ignorate]
+        da_controllare += note_p + note
+        da_controllare += ["segnale %s: «%s» — … %s …" % (x["tipo"], x["testo"], x["contesto"])
+                           for _, t in testi for x in segnali(t)]
+        if errori:
+            if os.path.exists(p_doc):   # un _ANON di un giro precedente non deve sembrare il risultato di questo
+                os.remove(p_doc)
+            if riservato:
+                _scrivi_riservato(uscita, base + "_ERRORI.txt", "\n".join(errori))
+                print("RESIDUI O ERRORI: %d (dettagli nel file locale %s_ERRORI.txt)" % (len(errori), base))
+            else:
+                for e in errori:
+                    print(e)
+            print("ESITO: CONTROLLI FALLITI — file eliminato.")
+            return
+
+        ripr += [{"fittizio": r, "originale": o} for r, o in sost.originali.items()]
+        tabella = {
+            "AVVISO": "RISERVATO. Contiene i dati personali in chiaro. Non inviarlo a servizi cloud. "
+                      "Serve solo per ripristinare i nomi veri.",
+            "file_originale": os.path.basename(nome_file or percorso),
+            "file_della_pratica": sorted(set(precedente.get("file_della_pratica", [])
+                                             + ([precedente["file_originale"]] if precedente.get("file_originale") else [])
+                                             + [os.path.basename(nome_file or percorso)])),
+            "stile": stile,
+            "creato": date.today().isoformat(),
+            "motore": VERSIONE,
+            "persone": tab_p, "societa": tab_s, "altri": tab_a,
+            "segnaposto": [{"segnaposto": r, "originale": o} for r, o in sost.originali.items()],
+            "ripristino": ripr,
+        }
+        _scrivi_riservato(uscita, os.path.basename(p_tab), tabella)
+        os.replace(p_prova, p_doc)   # solo ora il file ha il nome che l'agente userà
+
+        conta = {}
+        for _, r in sost.registro:
+            if r.startswith("["):
+                cat = re.sub(r" \d+\]$", "]", r)
+                conta[cat] = conta.get(cat, 0) + 1
+        if rap["immagini"] or rap["incorporati"]:
+            da_controllare.append("immagini %d e oggetti incorporati %d: non vengono trattati, guardali a vista"
+                                  % (rap["immagini"], rap["incorporati"]))
+        righe = [
+            "PERSONE: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_p) or "nessuna"),
+            "SOCIETÀ: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_s) or "nessuna"),
+            "SEGNAPOSTO: " + (", ".join("%s %d" % kv for kv in sorted(conta.items())) or "nessuno"),
+            "PULIZIA: revisioni %d accettate, commenti %d eliminati, metadati %s%s"
+            % (rap["revisioni"], rap["commenti"], "puliti" if rap["metadati"] or rap["autori"] else "già vuoti",
+               "".join(", %s %d" % kv for kv in sorted(doc.conta.items()) if kv[1])),
+        ]
+        if da_controllare:
+            righe.append("DA CONTROLLARE (%d):" % len(da_controllare))
+            righe += ["  %d. %s" % (i, d) for i, d in enumerate(da_controllare, 1)]
         else:
-            for e in errori:
-                print(e)
-        print("ESITO: CONTROLLI FALLITI — file eliminato.")
-        return
-
-    ripr += [{"fittizio": r, "originale": o} for r, o in sost.originali.items()]
-    tabella = {
-        "AVVISO": "RISERVATO. Contiene i dati personali in chiaro. Non inviarlo a servizi cloud. "
-                  "Serve solo per ripristinare i nomi veri.",
-        "file_originale": os.path.basename(nome_file or percorso),
-        "file_della_pratica": sorted(set(precedente.get("file_della_pratica", [])
-                                         + ([precedente["file_originale"]] if precedente.get("file_originale") else [])
-                                         + [os.path.basename(nome_file or percorso)])),
-        "stile": stile,
-        "creato": date.today().isoformat(),
-        "motore": VERSIONE,
-        "persone": tab_p, "societa": tab_s, "altri": tab_a,
-        "segnaposto": [{"segnaposto": r, "originale": o} for r, o in sost.originali.items()],
-        "ripristino": ripr,
-    }
-    _scrivi_riservato(uscita, os.path.basename(p_tab), tabella)
-
-    conta = {}
-    for _, r in sost.registro:
-        if r.startswith("["):
-            cat = re.sub(r" \d+\]$", "]", r)
-            conta[cat] = conta.get(cat, 0) + 1
-    if rap["immagini"] or rap["incorporati"]:
-        da_controllare.append("immagini %d e oggetti incorporati %d: non vengono trattati, guardali a vista"
-                              % (rap["immagini"], rap["incorporati"]))
-    righe = [
-        "PERSONE: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_p) or "nessuna"),
-        "SOCIETÀ: " + ("; ".join("%s → %s" % (t["originale"], t["fittizio"]) for t in tab_s) or "nessuna"),
-        "SEGNAPOSTO: " + (", ".join("%s %d" % kv for kv in sorted(conta.items())) or "nessuno"),
-        "PULIZIA: revisioni %d accettate, commenti %d eliminati, metadati %s%s"
-        % (rap["revisioni"], rap["commenti"], "puliti" if rap["metadati"] or rap["autori"] else "già vuoti",
-           "".join(", %s %d" % kv for kv in sorted(doc.conta.items()) if kv[1])),
-    ]
-    if da_controllare:
-        righe.append("DA CONTROLLARE (%d):" % len(da_controllare))
-        righe += ["  %d. %s" % (i, d) for i, d in enumerate(da_controllare, 1)]
-    else:
-        righe.append("DA CONTROLLARE: nulla da segnalare")
-    p_rev = scheda_revisione(uscita, base, righe, doc, sost)
-    if riservato:
-        print("PERSONE: %d; SOCIETÀ: %d" % (len(tab_p), len(tab_s)))
-        print("SEGNAPOSTO: %d sostituzioni" % sum(conta.values()))
-        print("DA CONTROLLARE: %d voci (elenco solo nella scheda locale %s)"
-              % (len(da_controllare), os.path.basename(p_rev)))
-    else:
-        for r in righe:
-            print(r)
-    print("FILE: " + os.path.basename(p_doc))
-    print("TABELLA: " + os.path.basename(p_tab))
-    print("REVISIONE: " + os.path.basename(p_rev))
+            righe.append("DA CONTROLLARE: nulla da segnalare")
+        p_rev = scheda_revisione(uscita, base, righe, doc, sost)
+        if riservato:
+            print("PERSONE: %d; SOCIETÀ: %d" % (len(tab_p), len(tab_s)))
+            print("SEGNAPOSTO: %d sostituzioni" % sum(conta.values()))
+            print("DA CONTROLLARE: %d voci (elenco solo nella scheda locale %s)"
+                  % (len(da_controllare), os.path.basename(p_rev)))
+        else:
+            for r in righe:
+                print(r)
+        print("FILE: " + os.path.basename(p_doc))
+        print("TABELLA: " + os.path.basename(p_tab))
+        print("REVISIONE: " + os.path.basename(p_rev))
+    finally:
+        if os.path.exists(p_prova):
+            os.remove(p_prova)
     print("MOTORE: " + VERSIONE)
     print("ESITO: TUTTI I CONTROLLI SUPERATI")
 
