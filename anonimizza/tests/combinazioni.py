@@ -213,6 +213,7 @@ def main():
     ap.add_argument("--formato", default="docx")
     ap.add_argument("--json")
     ap.add_argument("--solo", help="esegui solo le configurazioni il cui nome contiene questo testo")
+    ap.add_argument("--nomi", help="esegui solo queste configurazioni (nomi esatti separati da «|»), più «nessuna»")
     ns = ap.parse_args()
     cart = Path(ns.cartella)
     llm = [x for x in ns.llm.split(",") if x]
@@ -226,6 +227,8 @@ def main():
     risultati, base = {}, None
     for nome, regola, fonti in configurazioni(llm):
         if ns.solo and ns.solo not in nome and nome != "nessuna":
+            continue
+        if ns.nomi and nome not in ns.nomi.split("|") and nome != "nessuna":
             continue
         if regola and any(not any(f in d.fonti for d in docs) for f in fonti):
             continue
