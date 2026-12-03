@@ -58,7 +58,8 @@ def norm_md(t):
 
 # l'insieme di verifica resta fuori dal repository finché la messa a punto non è finita
 _CORPUS = Path(__file__).resolve().parent / "corpus"
-INSIEMI = ("sviluppo",) + tuple(ins for ins, f in (("verifica", "modelli_verifica.py"), ("verifica2", "modelli_verifica2.py"))
+INSIEMI = ("sviluppo",) + tuple(ins for ins, f in (("verifica", "modelli_verifica.py"), ("verifica2", "modelli_verifica2.py"),
+                                                         ("verifica3", "modelli_verifica3.py"))
                                 if (_CORPUS / f).exists())
 
 class TestCorpus(unittest.TestCase):

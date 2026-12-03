@@ -43,6 +43,10 @@ class Rizzo:
         self.soglia = soglia
 
     def entita(self, testo):
+        return [(t, tipo) for t, tipo, _ in self.entita_punteggi(testo)]
+
+    def entita_punteggi(self, testo):
+        """[(testo, tipo, punteggio medio)] con il gruppo esteso alla parola intera."""
         enc = self.tok.encode(testo)
         ids = np.array([enc.ids], dtype=np.int64)
         feed = {"input_ids": ids, "attention_mask": np.ones_like(ids)}
@@ -62,21 +66,24 @@ class Rizzo:
             # unisce I- e i sotto-pezzi della stessa parola al gruppo aperto dello stesso tipo
             if cur and cur[2] == tipo and (lab.startswith("I-") or a == cur[1]):
                 cur[1] = b
+                cur[3].append(float(riga.max()))
             else:
-                cur = [a, b, tipo]
+                cur = [a, b, tipo, [float(riga.max())]]
                 out.append(cur)
         # parola intera: i sotto-pezzi («onio» di «Antonio») si estendono ai confini della parola
         risultato = []
-        for a, b, t in out:
+        for a, b, t, pp in out:
             while a > 0 and (testo[a - 1].isalnum() or testo[a - 1] in "'’") and not testo[a].isspace():
                 a -= 1
             while b < len(testo) and testo[b].isalnum():
                 b += 1
             if risultato and risultato[-1][2] == t and not testo[risultato[-1][1]:a].strip():
                 risultato[-1][1] = b
+                risultato[-1][3] += pp
             else:
-                risultato.append([a, b, t])
-        return [(testo[a:b].strip(), t) for a, b, t in risultato if testo[a:b].strip()]
+                risultato.append([a, b, t, list(pp)])
+        return [(testo[a:b].strip(), t, round(sum(pp) / len(pp), 3)) for a, b, t, pp in risultato
+                if testo[a:b].strip()]
 
 
 def filtra(M, b, ents):
@@ -149,16 +156,38 @@ def combina(cartella, fonti, modello, soglia, formato="docx"):
         "%d/%d" % tuple(a["per_classe"]["indiretto"]), *a["negativi"], segnalati, ", ".join(fermati) or "-"))
 
 
+def salva(cartella, modello, soglia):
+    """Scrive primo/<id>/rilevazioni_rizzo_{anon,orig}.json: [testo, tipo, punteggio], grezze (senza filtri)."""
+    import sys
+    sys.path[:0] = [str(QUI), str(QUI / "corpus")]
+    import valutazione as V
+    M = V.carica_motore()
+    R = Rizzo(modello, soglia)
+    d = Path(cartella)
+    for p in sorted((d / "primo").iterdir()):
+        for sorgente, f in (("anon", next(p.glob("*_ANON*"))), ("orig", d / "c" / (p.name + ".docx"))):
+            testo = "\n".join(t for _, t in M._Documento(str(f)).testi() if t.strip())
+            t0, out = time.time(), []
+            for b in M.blocchi_ricontrollo(testo):
+                out += [list(x) for x in R.entita_punteggi(b)]
+            (p / ("rilevazioni_rizzo_%s.json" % sorgente)).write_text(
+                json.dumps({"voci": out, "secondi": round(time.time() - t0, 1)}, ensure_ascii=False),
+                encoding="utf-8")
+        print("salvato", p.name)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("comando", choices=["pezzi", "combina"])
+    ap.add_argument("comando", choices=["pezzi", "combina", "salva"])
     ap.add_argument("file")
     ap.add_argument("--modello", default="~/.cache/anonimizza/rizzo-pii")
     ap.add_argument("--soglia", type=float, default=0.5)
     ap.add_argument("--etichetta", default="rizzo")
     ap.add_argument("--fonti", default="rizzo", help="per «combina»: es. qwen,rizzo (file = cartella)")
     ns = ap.parse_args()
-    if ns.comando == "combina":
+    if ns.comando == "salva":
+        salva(ns.file, ns.modello, ns.soglia)
+    elif ns.comando == "combina":
         combina(ns.file, [f for f in ns.fonti.split(",") if f], ns.modello, ns.soglia)
     else:
         pezzi(ns.file, ns.modello, ns.soglia, ns.etichetta)
