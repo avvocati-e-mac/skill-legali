@@ -287,7 +287,7 @@ Restano per scelta date, orari e città citate senza contesto: in un atto servon
 5. **Sul gruppo 3 una soglia non era raggiunta** (coperture sbagliate per date con i punti). Corrette le cause, **sul gruppo 4, nuovo, la combinazione principale supera tutte le soglie** (96,0% protetti, 98,5% conservati, 40/40 prodotti). Senza ds4 le soglie non si raggiungono.
 6. **La revisione dell'avvocato resta indispensabile.** Prima di pubblicare servono ancora:
    - una prova su documenti reali (PDF convertiti con Docling);
-   - una decisione sugli omonimi (oggi il cognome da solo va alla prima persona).
+   - la stessa misura ripetuta su documenti con più omonimi (oggi il cognome condiviso diventa «[Tizio o Caia]»).
 
 ## 12. Installazioni fatte (con consenso)
 
@@ -301,7 +301,5 @@ Rizzo **non fa parte della skill**: richiede librerie esterne e non funziona in 
 ## 13. Ancora da fare
 
 - Documenti reali (PDF convertiti con Docling) e prova con avvocati.
-- Nome dei file prodotti ricavato dall'hash del contenuto dell'originale.
-- Omonimi: a chi va il cognome da solo quando due persone lo condividono.
 - Scheda di revisione con le segnalazioni della rilettura da confermare.
 - Giro completo con ripristino dei nomi (livello E) e tentativo di reidentificazione (livello F).

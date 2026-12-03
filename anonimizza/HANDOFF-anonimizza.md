@@ -41,9 +41,8 @@ dati in scratchpad (fuori repo), 68,3% totale (vedi TEST-REPORT). TEST-REPORT ag
   raggiunte. Riserva senza ds4 no (93,4%, 254/270). Anche verifica 4 ora è consumata.
 
 ## Da fare
-1. Nome dei file di uscita = `documento-<sha256 del contenuto originale, 10 cifre>` (deciso dall'utente, semplice,
-   senza chiave segreta).
-2. Omonimi (decisione dell'utente da chiedere); codici d'uscita.
+1. FATTO: nome dei file di uscita = `documento-<sha256 10 cifre>` (7deaf9e).
+2. FATTO: omonimi → «[Tizio o Caia]». Resta: codici d'uscita.
 3. Comando `ricontrolla` da riga di comando e SKILL.md con il secondo passaggio facoltativo.
 4. Da gennaio 2027 (Mac Studio 96 GB) rimisurare i tempi di ds4.
 5. Restano aperti: «v. Roma 7»; date e città senza contesto (scelta di progetto, da discutere con l'utente).
