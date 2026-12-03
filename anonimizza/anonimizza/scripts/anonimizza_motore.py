@@ -2084,6 +2084,19 @@ def _url_locale(llm_url, consenti_remoto=False):
     return llm_url.rstrip("/")
 
 
+class _NessunReindirizzamento(urllib.request.HTTPRedirectHandler):
+    """Un server locale che rimanda altrove (un altro computer, un servizio in rete) viene rifiutato."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ErroreClassifica("il modello locale ha chiesto di inoltrare la richiesta a %s: rifiutato"
+                               % (urllib.parse.urlparse(newurl).hostname or newurl))
+
+
+# niente proxy di sistema (variabili http_proxy, impostazioni di rete) e niente reindirizzamenti:
+# il testo va solo al server indicato su questo computer
+_APRI = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NessunReindirizzamento()).open
+
+
 def _chiama_modello(url, modello, messaggi, timeout, schema=None, nome_schema="classifica"):
     """Una chiamata /chat/completions. Prova lo schema JSON; se il server non lo accetta (400) passa a
     json_object e poi a nessun formato: è compatibilità, non un nuovo tentativo sulla stessa risposta."""
@@ -2099,7 +2112,7 @@ def _chiama_modello(url, modello, messaggi, timeout, schema=None, nome_schema="c
         req = urllib.request.Request(url + "/chat/completions", data=json.dumps(corpo).encode("utf-8"),
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _APRI(req, timeout=timeout) as r:
                 risposta = json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             ultimo = "HTTP %d" % e.code

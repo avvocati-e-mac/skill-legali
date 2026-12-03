@@ -4,6 +4,7 @@
 Tutti i nomi e i codici sono inventati. Esecuzione:
     python3 -B -m unittest discover -s anonimizza/tests -v
 """
+import json
 import sys
 import tempfile
 import unittest
@@ -252,3 +253,61 @@ class ScritturaDopoIControlli(unittest.TestCase):
             nomi = sorted(x.name for x in Path(d).iterdir())
             self.assertFalse([n for n in nomi if "_ANON" in n or n.startswith(".controllo_")], nomi)
             self.assertFalse([n for n in nomi if n.endswith("_TABELLA.json")], nomi)
+
+
+class SoloServerLocale(unittest.TestCase):
+    """Le chiamate al modello non passano da proxy di sistema e non seguono reindirizzamenti (red team di Astra)."""
+
+    def _server(self, gestore):
+        import http.server
+        import threading
+        s = http.server.HTTPServer(("127.0.0.1", 0), gestore)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        return "http://127.0.0.1:%d/v1" % s.server_address[1]
+
+    def test_reindirizzamento_rifiutato(self):
+        import http.server
+
+        class Rimanda(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(307)
+                self.send_header("Location", "http://modello.esempio.invalid/v1/chat/completions")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        url = self._server(Rimanda)
+        with self.assertRaises(M.ErroreClassifica) as c:
+            M._chiama_modello(url, None, [{"role": "user", "content": "x"}], 5)
+        self.assertIn("inoltrare", str(c.exception))
+
+    def test_proxy_di_sistema_ignorato(self):
+        import http.server
+        import os
+
+        class Risponde(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                corpo = json.dumps({"choices": [{"message": {"content": "{\"voci\": []}"}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+
+            def log_message(self, *a):
+                pass
+
+        url = self._server(Risponde)
+        vecchi = {k: os.environ.get(k) for k in ("http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY")}
+        os.environ.update({"http_proxy": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9",
+                           "no_proxy": "", "NO_PROXY": ""})
+        try:
+            r = M._chiama_modello(url, None, [{"role": "user", "content": "x"}], 5)
+        finally:
+            for k, v in vecchi.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertIn("voci", json.dumps(r))
