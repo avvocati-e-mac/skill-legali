@@ -5,12 +5,17 @@
     ANONIMIZZA_LLM_URL=http://127.0.0.1:PORTA/v1 python3 anonimizza/tests/livello_d.py [--documenti 3]
         [--formato docx|md|pagine.md] [--insieme sviluppo] [--json FILE]
 
+Rilettura con un modello diverso (un modello alla volta in memoria):
+    ANONIMIZZA_LLM_URL=<classificatore> python3 anonimizza/tests/livello_d.py ... --cartella DIR
+    ANONIMIZZA_LLM_URL=<rilettore> python3 anonimizza/tests/livello_d.py ... --cartella DIR --solo-rilettura
+
 Un documento alla volta, nessun ritento: se il modello sbaglia formato o va in timeout, il documento conta
 come «non prodotto». Corpus sintetico, dati inventati.
 """
 import argparse
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -23,37 +28,58 @@ import valutazione as V  # noqa: E402
 
 
 def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, timeout=300, semi=None,
-           secondo=False):
+           secondo=False, cartella=None, solo_rilettura=False):
     M = V.carica_motore()
     suff = {"docx": ".docx", "md": ".md", "pagine.md": ".pagine.md"}[formato]
     misure, righe, misure1, allarmi = [], [], [], {"segnalati": 0, "falsi": 0, "esempi_falsi": []}
-    with tempfile.TemporaryDirectory() as d:
-        d = Path(d)
-        genera_corpus.genera(d / "c", insieme, semi)
+    secondo = secondo or solo_rilettura
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(cartella) if cartella else Path(tmp)
+        if not solo_rilettura:
+            genera_corpus.genera(d / "c", insieme, semi)
         for g in sorted((d / "c").glob("*.gold.json"))[:documenti]:
             gold = json.loads(g.read_text(encoding="utf-8"))
             src = d / "c" / (g.name[:-len(".gold.json")] + suff)
             out = d / "o" / gold["id"]
-            t0 = time.time()
-            dati, rap_c = V.esegui_silenzioso(M.classifica, str(src), url, modello=modello, uscita=str(out),
-                                              timeout=timeout)
-            t_cl = time.time() - t0
-            if not dati:
-                righe.append((gold["id"], "classificazione fermata: " + rap_c.strip().splitlines()[-1], t_cl))
-                misure.append({"id": gold["id"], "formato": formato, "negativi": [],
-                               "entita": [{"id": e["id"], "categoria": e["categoria"],
-                                           "classe": e.get("classe", "diretto"), "protetta": False,
-                                           "rimaste": ["(non prodotto)"]} for e in gold["entita"]
-                                          if not (formato != "docx" and e.get("solo_revisione_cancellata"))]})
-                continue
-            _, rap_a = V.esegui_silenzioso(M.anonimizza, str(src), dati, nome_file=src.name, uscita=str(out),
-                                           riservato=True)
-            esito = [r for r in rap_a.splitlines() if r.startswith("ESITO")]
-            prodotto = next(iter(sorted(out.glob("*_ANON*"))), None)
-            if not prodotto:
-                righe.append((gold["id"], (esito or ["?"])[-1], t_cl))
-                continue
-            m = V.misura(gold, prodotto)
+            salvati = d / "primo" / gold["id"]
+            if solo_rilettura:   # classificazione e primo _ANON già fatti da un altro modello
+                if not (salvati / "dati.json").exists():
+                    righe.append((gold["id"], "primo passaggio assente", 0))
+                    continue
+                dati = str(salvati / "dati.json")
+                prodotto = next(iter(sorted(salvati.glob("*_ANON*"))), None)
+                m = V.misura(gold, prodotto)
+                t_cl, esito = 0.0, ["ESITO: (primo passaggio salvato)"]
+                out.mkdir(parents=True, exist_ok=True)
+            else:
+                t0 = time.time()
+                dati, rap_c = V.esegui_silenzioso(M.classifica, str(src), url, modello=modello, uscita=str(out),
+                                                  timeout=timeout)
+                t_cl = time.time() - t0
+                if not dati:
+                    righe.append((gold["id"], "classificazione fermata: " + rap_c.strip().splitlines()[-1], t_cl))
+                    misure.append({"id": gold["id"], "formato": formato, "negativi": [],
+                                   "entita": [{"id": e["id"], "categoria": e["categoria"],
+                                               "classe": e.get("classe", "diretto"), "protetta": False,
+                                               "rimaste": ["(non prodotto)"]} for e in gold["entita"]
+                                              if not (formato != "docx" and e.get("solo_revisione_cancellata"))]})
+                    continue
+                _, rap_a = V.esegui_silenzioso(M.anonimizza, str(src), dati, nome_file=src.name, uscita=str(out),
+                                               riservato=True)
+                esito = [r for r in rap_a.splitlines() if r.startswith("ESITO")]
+                prodotto = next(iter(sorted(out.glob("*_ANON*"))), None)
+                if not prodotto:
+                    righe.append((gold["id"], (esito or ["?"])[-1], t_cl))
+                    continue
+                m = V.misura(gold, prodotto)
+                if cartella:
+                    if salvati.exists():
+                        shutil.rmtree(salvati)
+                    salvati.mkdir(parents=True)
+                    shutil.copy(prodotto, salvati / prodotto.name)
+                    (salvati / "dati.json").write_text(
+                        Path(dati).read_text(encoding="utf-8") if isinstance(dati, (str, Path))
+                        else json.dumps(dati, ensure_ascii=False), encoding="utf-8")
             if secondo:   # secondo passaggio: il modello rilegge l'_ANON; i residui segnalati diventano segnaposto
                 misure1.append(m)
                 t0 = time.time()
@@ -74,7 +100,8 @@ def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, t
                 dati2.setdefault("altri", [])
                 dati2["altri"] += [{"testo": t, "segnaposto": "[dato riservato]"} for t, _ in res]
                 for f in out.glob("*"):
-                    f.unlink()
+                    if f.is_file():
+                        f.unlink()
                 _, rap_a = V.esegui_silenzioso(M.anonimizza, str(src), dati2, nome_file=src.name, uscita=str(out),
                                                riservato=True)
                 esito = [r for r in rap_a.splitlines() if r.startswith("ESITO")]
@@ -114,13 +141,20 @@ def main():
     ap.add_argument("--timeout", type=int, default=300, help="secondi massimi per chiamata al modello")
     ap.add_argument("--secondo-passaggio", action="store_true",
                     help="dopo la pseudonimizzazione il modello rilegge il file e segnala i residui")
+    ap.add_argument("--cartella", help="cartella persistente: conserva corpus, DATI e primo _ANON")
+    ap.add_argument("--solo-rilettura", action="store_true",
+                    help="con --cartella: usa il primo passaggio salvato e fa solo la rilettura con questo modello")
     ns = ap.parse_args()
+    if ns.solo_rilettura and not ns.cartella:
+        ap.error("--solo-rilettura richiede --cartella")
     url = os.environ.get("ANONIMIZZA_LLM_URL")
     if not url:
         print("Imposta ANONIMIZZA_LLM_URL (server locale compatibile OpenAI).")
         return 2
     ris = esegui(url, ns.documenti, ns.formato, ns.insieme, ns.modello, timeout=ns.timeout,
-                 semi=leggi_semi(ns.semi), secondo=ns.secondo_passaggio)
+                 semi=leggi_semi(ns.semi), secondo=ns.secondo_passaggio, cartella=ns.cartella,
+                 solo_rilettura=ns.solo_rilettura)
+    ns.secondo_passaggio = ns.secondo_passaggio or ns.solo_rilettura
     agg, righe = ris[0], ris[1]
     if ns.secondo_passaggio:
         p1, allarmi = ris[2], ris[3]
