@@ -108,6 +108,10 @@ conclusionale istruttoria istruttorie prova prove testimoni teste ctu perizia
 TITOLI_PAROLE = {"sig", "sigra", "sigg", "signor", "signora", "avv", "avvto", "avvocato", "dott",
                  "dottssa", "dr", "prof", "ing", "geom", "rag", "arch", "notaio", "giudice", "ctu", "ctp"}
 
+# titolo davanti a un nome: lì una parola minuscola («sig. gallo», «avv. serena») è un nome, non una parola comune
+TITOLO_PRIMA = (r"(?i:sig\.?(?:\s?ra)?|sigg|signor[ae]?|avv(?:\.?\s?to)?|avvocato|dott(?:\.?\s?ssa)?|dr|"
+                r"prof(?:\.?\s?ssa)?|ing|geom|rag|arch|notaio|giudice|ctu|ctp)\.?\s+")
+
 # parole che negli atti aprono spesso una frase: a inizio frase non vanno proposte come nomi
 INIZIO_FRASE_COMUNI = set("""
 successivamente precedentemente infatti tuttavia pertanto peraltro invero orbene ebbene ora allora
@@ -1522,6 +1526,7 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
 
     usati = {_norm(x.get("fittizio", "")).lower() for x in list(prec_p.values()) + list(prec_s.values())}
     coppie, tabella_p, ripr, note_p = [], [], [], []
+    con_titolo = []   # «sig. gallo» → «sig. Tizio»: aggiunte dopo le varianti di maiuscole
     radici = iter(RADICI if stile != "codici" else [])
     lettere = iter("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
@@ -1591,6 +1596,14 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
         for o in list(cp):
             if re.match(r"(?i)(?:d|dell|dall|nell|sant)['’]", o):
                 cp += [o[0].lower() + o[1:], o.replace("'", "’"), o.replace("’", "'")]
+        # tutto in minuscolo solo dove è sicuramente un nome: nome e cognome insieme, o dopo un titolo
+        if nome and cognome:
+            cp += [(nome + " " + cognome).lower(), (cognome + " " + nome).lower()]
+        for parte in (cognome, nome):
+            if parte and len(parte) >= 3:
+                for m in re.finditer(r"(?<!\w)(" + TITOLO_PRIMA + r")(" + re.escape(parte.lower()) + r")(?!\w)",
+                                     testo_doc):
+                    con_titolo.append((m.group(0), m.group(1) + f))
         cp = list(dict.fromkeys(cp))
         for o in cp:
             coppie.append((o, f))
@@ -1647,7 +1660,7 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
             t = " ".join(w[:1].upper() + w[1:].lower() for w in o.split())
             if t != o:
                 espanse.append((t, f))
-    coppie = espanse
+    coppie = espanse + con_titolo
     # dedup, la più lunga vince
     viste, uniche = set(), []
     for o, f in sorted(coppie, key=lambda c: -len(c[0])):
@@ -1867,7 +1880,10 @@ def _controlli(percorso_out, coppie, ignora, fittizi):
             errori.append("RESIDUO: «%s» è ancora presente" % o)
         elif len(o) >= 4:
             m = re.search(r"(?<!\w)" + _pattern(o) + r"(?!\w)", grezzo, re.I)
-            if m and m.group(0).islower():
+            dopo_titolo = re.search(r"(?<!\w)" + TITOLO_PRIMA + "(" + _pattern(o) + r")(?!\w)", grezzo, re.I)
+            if dopo_titolo and dopo_titolo.group(1).islower():
+                errori.append("RESIDUO: «%s» è ancora presente dopo un titolo" % dopo_titolo.group(0))
+            elif m and m.group(0).islower():
                 note.append("«%s» compare ancora scritta tutta in minuscolo: controlla se lì è una parola comune" % m.group(0))
             elif m:
                 note.append("«%s» compare ancora nella forma «%s»" % (o, m.group(0)))

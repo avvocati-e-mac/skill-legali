@@ -426,3 +426,33 @@ class ImmaginiTolte(unittest.TestCase):
             with zipfile.ZipFile(Path(d) / "atto_ANON.docx") as z:
                 self.assertIn("word/media/image1.jpeg", z.namelist())
             self.assertIn("guardali a vista", out)
+
+
+class MinuscoloDalContesto(unittest.TestCase):
+    """Un nome in minuscolo si sostituisce se è chiaramente un nome; altrimenti resta un avviso (scelta dell'utente)."""
+
+    DATI = {"persone": [{"nome": "Serena", "cognome": "Gallo", "genere": "F", "ruolo": "parte", "varianti": []}],
+            "societa": [], "ignora": ["Compare", "Poi", "Il"], "altri": []}
+
+    def _esegui(self, testo):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.md"
+            p.write_text(testo, encoding="utf-8")
+            _, out = esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d)
+            prod = next(Path(d).glob("*_ANON*"), None)
+            return out, prod.read_text(encoding="utf-8") if prod else None
+
+    def test_dopo_titolo_e_nome_completo(self):
+        out, anon = self._esegui("Compare la sig.ra Serena Gallo. Poi la sig.ra gallo e serena gallo firmano; "
+                                 "risponde l'avv. gallo.\n")
+        self.assertIn("TUTTI I CONTROLLI SUPERATI", out)
+        self.assertNotIn("gallo", anon.lower())
+        self.assertIn("sig.ra Tizia", anon)
+        self.assertIn("avv. Tizia", anon)
+
+    def test_parola_comune_resta(self):
+        out, anon = self._esegui("Compare la sig.ra Serena Gallo. Il cielo era sereno e la giornata serena; "
+                                 "al mercato un gallo cantava.\n")
+        self.assertIn("giornata serena", anon)
+        self.assertIn("un gallo cantava", anon)
+        self.assertIn("tutta in minuscolo", out)
