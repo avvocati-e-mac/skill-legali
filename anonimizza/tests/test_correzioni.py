@@ -234,15 +234,15 @@ class ScritturaDopoIControlli(unittest.TestCase):
             p.write_text("La sig.ra Lucia Marchetti dichiara.\n", encoding="utf-8")
             esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d)
             nomi = sorted(x.name for x in Path(d).iterdir())
-            self.assertIn("atto_ANON.md", nomi)
+            self.assertIn(M.nome_uscita(p) + "_ANON.md", nomi)
             self.assertFalse([n for n in nomi if n.startswith(".controllo_")], nomi)
 
     def test_bloccato_non_lascia_anon_nemmeno_vecchio(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "atto.md"
-            vecchio = Path(d) / "atto_ANON.md"
-            vecchio.write_text("giro precedente\n", encoding="utf-8")
             p.write_text("La sig.ra Lucia Marchetti dichiara.\n", encoding="utf-8")
+            vecchio = Path(d) / (M.nome_uscita(p) + "_ANON.md")
+            vecchio.write_text("giro precedente\n", encoding="utf-8")
             orig = M._controlli
             M._controlli = lambda *a, **k: (["RESIDUO: prova"], [])
             try:
@@ -405,7 +405,7 @@ class ImmaginiTolte(unittest.TestCase):
             _, out = esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d)
             self.assertIn("TUTTI I CONTROLLI SUPERATI", out)
             self.assertIn("immagini tolte 1", out)
-            with zipfile.ZipFile(Path(d) / "atto_ANON.docx") as z:
+            with zipfile.ZipFile(Path(d) / (M.nome_uscita(p) + "_ANON.docx")) as z:
                 nomi = z.namelist()
                 tutto = b"".join(z.read(n) for n in nomi)
                 rels = z.read("word/_rels/document.xml.rels").decode()
@@ -423,7 +423,7 @@ class ImmaginiTolte(unittest.TestCase):
             p = Path(d) / "atto.docx"
             self._docx(p)
             _, out = esegui_silenzioso(M.anonimizza, str(p), self.DATI, uscita=d, tieni_immagini=True)
-            with zipfile.ZipFile(Path(d) / "atto_ANON.docx") as z:
+            with zipfile.ZipFile(Path(d) / (M.nome_uscita(p) + "_ANON.docx")) as z:
                 self.assertIn("word/media/image1.jpeg", z.namelist())
             self.assertIn("guardali a vista", out)
 
@@ -456,3 +456,26 @@ class MinuscoloDalContesto(unittest.TestCase):
         self.assertIn("giornata serena", anon)
         self.assertIn("un gallo cantava", anon)
         self.assertIn("tutta in minuscolo", out)
+
+
+class NomeDaHash(unittest.TestCase):
+    """I file prodotti si chiamano documento-<hash del contenuto>: il nome originale non esce (scelta dell'utente)."""
+
+    def test_nome_senza_dati_e_stabile(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "Ricorso Marchetti c. Banca RG 4512-2025.md"
+            p.write_text("La sig.ra Lucia Marchetti dichiara.\n", encoding="utf-8")
+            dati = {"persone": [{"nome": "Lucia", "cognome": "Marchetti", "genere": "F", "ruolo": "parte",
+                                 "varianti": []}], "societa": [], "ignora": [], "altri": []}
+            _, out = esegui_silenzioso(M.anonimizza, str(p), dati, uscita=d, riservato=True)
+            atteso = "documento-" + hashlib.sha256(p.read_bytes()).hexdigest()[:10]
+            self.assertEqual(M.nome_uscita(p), atteso)
+            self.assertIn("FILE: %s_ANON.md" % atteso, out)
+            self.assertNotIn("Marchetti", out)
+            self.assertNotIn("4512", out)
+            tab = json.loads((Path(d) / (atteso + "_TABELLA.json")).read_text(encoding="utf-8"))
+            self.assertEqual(tab["file_originale"], p.name)
+            copia = Path(d) / "copia.md"
+            copia.write_bytes(p.read_bytes())
+            self.assertEqual(M.nome_uscita(copia), atteso)

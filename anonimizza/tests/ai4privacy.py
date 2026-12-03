@@ -84,7 +84,7 @@ def misura(cartella, mostra):
                 if not m:
                     break
                 dati["ignora"] += [w.strip() for w in m.group(1).split(",") if w.strip()]
-            prodotto = d / "o" / "frase_ANON.md"
+            prodotto = d / "o" / (M.nome_uscita(src) + "_ANON.md")
             if "ESITO: TUTTI I CONTROLLI SUPERATI" not in out or not prodotto.exists():
                 fermati += 1
                 continue

@@ -29,7 +29,7 @@ def esegui_caso(c, cartella):
         if not m:
             break
         dati["ignora"] += [w.strip() for w in m.group(1).split(",") if w.strip()]
-    prodotto = Path(cartella) / (c["nome"] + "_ANON.md")
+    prodotto = Path(cartella) / (M.nome_uscita(src) + "_ANON.md")
     return (prodotto.read_text(encoding="utf-8") if prodotto.exists() else None), out
 
 
@@ -65,7 +65,7 @@ class RedTeam(unittest.TestCase):
                 (d / "atto.md").write_text(c["atto"], encoding="utf-8")
                 esegui_silenzioso(M.anonimizza, str(d / "atto.md"), c["dati"], uscita=str(d))
                 (d / "risposta.md").write_text(c["risposta"], encoding="utf-8")
-                _, out = esegui_silenzioso(M.ripristina, str(d / "risposta.md"), str(d / "atto_TABELLA.json"),
+                _, out = esegui_silenzioso(M.ripristina, str(d / "risposta.md"), str(d / (M.nome_uscita(d / "atto.md") + "_TABELLA.json")),
                                            uscita=str(d))
                 t = (d / "risposta_RIPRISTINATO.md").read_text(encoding="utf-8")
                 err = ["resta «%s»" % v for v in c["vietati"] if v in t]

@@ -27,7 +27,7 @@ class Ripristino(unittest.TestCase):
         (self.d / "atto1.md").write_text(ATTO1, encoding="utf-8")
         _, out = esegui_silenzioso(M.anonimizza, str(self.d / "atto1.md"), DATI, uscita=str(self.d))
         self.assertIn("TUTTI I CONTROLLI SUPERATI", out, out)
-        self.tab = self.d / "atto1_TABELLA.json"
+        self.tab = self.d / (M.nome_uscita(self.d / "atto1.md") + "_TABELLA.json")
 
     def tearDown(self):
         self.dir.cleanup()
@@ -77,7 +77,7 @@ class Ripristino(unittest.TestCase):
         _, out = esegui_silenzioso(M.anonimizza, str(self.d / "atto2.md"), dati2, uscita=str(self.d),
                                    tabella=str(self.tab))
         self.assertIn("TUTTI I CONTROLLI SUPERATI", out, out)
-        tab2 = json.loads((self.d / "atto2_TABELLA.json").read_text(encoding="utf-8"))
+        tab2 = json.loads((self.d / (M.nome_uscita(self.d / "atto2.md") + "_TABELLA.json")).read_text(encoding="utf-8"))
         f2 = {p["originale"]: p["fittizio"] for p in tab2["persone"]}
         self.assertEqual(f1["Ottavio Brambilla"], f2["Ottavio Brambilla"])
         self.assertEqual(f1["Clelia Rinaldoni"], f2["Clelia Rinaldoni"])
@@ -89,20 +89,20 @@ class Ripristino(unittest.TestCase):
     def test_stile_codici(self):
         (self.d / "atto3.md").write_text(ATTO1, encoding="utf-8")
         _, out = esegui_silenzioso(M.anonimizza, str(self.d / "atto3.md"), DATI, uscita=str(self.d), stile="codici")
-        anon = (self.d / "atto3_ANON.md").read_text(encoding="utf-8")
+        anon = (self.d / (M.nome_uscita(self.d / "atto3.md") + "_ANON.md")).read_text(encoding="utf-8")
         self.assertIn("Persona A", anon)
         self.assertNotIn("Tizio", anon)
 
     def test_esporta_dizionario_anonimator(self):
         _, out = esegui_silenzioso(M.esporta_anonimator, str(self.tab))
-        d = json.loads((self.d / "atto1_ANONIMATOR.json").read_text(encoding="utf-8"))
+        d = json.loads(Path(str(self.tab).replace("_TABELLA.json", "_ANONIMATOR.json")).read_text(encoding="utf-8"))
         self.assertEqual(d["version"], 1)
         tipi = {(e["originalText"], e["type"]) for e in d["entries"]}
         self.assertIn(("Ottavio Brambilla", "PERSONA"), tipi)
         self.assertIn(("Edilnord Costruzioni", "ORGANIZZAZIONE"), tipi)
         self.assertIn(("Castelfranco Emilia", "LUOGO"), tipi)
         if os.name != "nt":
-            self.assertEqual((self.d / "atto1_ANONIMATOR.json").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(Path(str(self.tab).replace("_TABELLA.json", "_ANONIMATOR.json")).stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

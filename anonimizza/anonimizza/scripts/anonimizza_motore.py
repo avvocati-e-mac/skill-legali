@@ -9,6 +9,7 @@ Funzioni:
   ripristina(percorso_risposta, percorso_tabella, nome_file=...)
                                              rimette i nomi veri in una risposta (.docx, .md, .txt)
 """
+import hashlib
 import html
 import json
 import os
@@ -1257,12 +1258,12 @@ class _Documento:
             _scrivi_zip(percorso_out, self.ordine, self.files)
 
 
-def base_nome(nome):
-    b = os.path.basename(nome)
-    for est in (".pagine.md",) + ESTENSIONI_TESTO + (".docx",):
-        if b.lower().endswith(est):
-            return b[:-len(est)]
-    return os.path.splitext(b)[0]
+def nome_uscita(percorso):
+    """Nome dei file prodotti: «documento-» + le prime 10 cifre dello SHA-256 del file originale. Il nome
+    originale può contenere parti, numeri di pratica o date e non deve finire nel cloud; l'hash permette di
+    ritrovare l'originale ricalcolandolo, e il nome vero resta nella TABELLA locale."""
+    with open(percorso, "rb") as fh:
+        return "documento-" + hashlib.sha256(fh.read()).hexdigest()[:10]
 
 
 def _scrivi_riservato(cartella, nome, contenuto):
@@ -1419,7 +1420,7 @@ def analizza(percorso, testo=False, riservato=False, uscita=None):
               % (rap["immagini"], rap["incorporati"]))
     print()
     if riservato:
-        p = _scrivi_riservato(uscita or USCITA, base_nome(percorso) + "_ANALISI.json", {
+        p = _scrivi_riservato(uscita or USCITA, nome_uscita(percorso) + "_ANALISI.json", {
             "segnaposto_automatici": gruppi, "candidati_persone": sorted(persone),
             "candidati_societa": sorted(societa),
             "parole": [{"parola": w, "n": dubbi[w]["n"], "contesto": dubbi[w]["contesto"]}
@@ -1964,7 +1965,7 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
         # nessuna riga pronta da copiare: ogni parola va decisa guardando il suo contesto,
         # perché un «ignora» in blocco lascerebbe i nomi nel file
         if riservato:
-            p = _scrivi_riservato(uscita, base_nome(nome_file or percorso) + "_DA_CLASSIFICARE.json",
+            p = _scrivi_riservato(uscita, nome_uscita(percorso) + "_DA_CLASSIFICARE.json",
                                   [{"parola": w, "contesto": dubbi[w]["contesto"] if w in dubbi else ""}
                                    for w in mancanti])
             print("NON CLASSIFICATE: %d parole (elenco solo nel file locale %s)" % (len(mancanti), os.path.basename(p)))
@@ -2002,16 +2003,7 @@ def anonimizza(percorso, DATI, nome_file=None, uscita=None, riservato=False, sti
 
     nome_orig = os.path.basename(nome_file or percorso)
     estensione = ".pagine.md" if nome_orig.lower().endswith(".pagine.md") else (doc.estensione or ".docx")
-    base = base_nome(nome_orig)
-    mod = sost(base)
-    if mod:
-        out, i = [], 0
-        for s, e, r in mod:
-            out.append(base[i:s] + r)
-            i = e
-        out.append(base[i:])
-        base = "".join(out)
-    base = re.sub(r'[\[\]/\\:*?"<>|]', "", base).strip() or "documento"
+    base = nome_uscita(percorso)
     p_doc = os.path.join(uscita, base + "_ANON" + estensione)
     p_tab = os.path.join(uscita, base + "_TABELLA.json")
     # il file prende il nome definitivo solo dopo i controlli: fino ad allora è un file temporaneo nascosto,
@@ -2457,7 +2449,7 @@ def classifica(percorso, llm_url, modello=None, uscita=None, lotto=40, timeout=1
     DATI = {"persone": list(persone.values()), "societa": list(societa.values()), "altri": altri, "ignora": ignora,
             "classificatore": {"url": url, "modello": modello or "", "voci": len(voci), "secondi": round(time.time() - t0, 1),
                                "note": note}}
-    base = base_nome(nome_file or percorso)
+    base = nome_uscita(percorso)
     p = _scrivi_riservato(uscita, base + "_DATI.json", DATI)
     print("CLASSIFICATE: %d voci in %.0f s — persone %d, società %d, altri %d, ignorate %d"
           % (len(voci), time.time() - t0, len(DATI["persone"]), len(DATI["societa"]), len(altri), len(ignora)))

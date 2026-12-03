@@ -23,6 +23,8 @@ Regole che valgono ovunque:
   `_REVISIONE`: lavora solo con i comandi e i conteggi.
 - Niente strumenti web durante il lavoro sul documento.
 - Il file `_TABELLA.json` contiene i dati veri: resta sul computer, non va mai inviato al cloud.
+- I file prodotti si chiamano `documento-<codice>_ANON…`: il codice viene dal contenuto del file originale, così il
+  nome vero (che spesso contiene parti o numeri di pratica) non esce. Il nome vero resta nella `_TABELLA.json`.
 - **Il risultato va sempre controllato da una persona**, con la scheda `_REVISIONE.md`. Nessuno strumento garantisce
   un documento anonimo.
 - Nei file Word le immagini (loghi, firme scansionate, foto) diventano riquadri vuoti e gli oggetti incorporati

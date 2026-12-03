@@ -91,7 +91,7 @@ class Classifica(unittest.TestCase):
         self.assertIn("TUTTI I CONTROLLI SUPERATI", out2, out2)
         for vietato in ("Ottavio", "Brambilla", "Clelia", "Rinaldoni", "Edilnord", "1234567", "Castelfranco"):
             self.assertNotIn(vietato, out + out2)
-        anon = (self.d / "atto_ANON.md").read_text(encoding="utf-8")
+        anon = (self.d / (M.nome_uscita(self.p) + "_ANON.md")).read_text(encoding="utf-8")
         for vietato in ("Ottavio", "Brambilla", "Rinaldoni", "Edilnord", "1234567", "Castelfranco"):
             self.assertNotIn(vietato, anon)
 
