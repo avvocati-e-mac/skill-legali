@@ -1555,6 +1555,7 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
         if n:
             cnt_n[n] = cnt_n.get(n, 0) + 1
     gia_c, gia_n = set(), set()
+    omonimi = {}   # ("cognome" o "nome", testo) → pseudonimi delle persone che lo condividono
     for p in pers:
         nome, cognome = _norm(p.get("nome", "")), _norm(p.get("cognome", ""))
         if not nome and not cognome:
@@ -1573,16 +1574,17 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
             cp += [nome + " " + cognome, cognome + " " + nome, primo + " " + cognome, ini + " " + cognome,
                    cognome + " " + ini, cognome.upper() + " " + nome]
         # cognome o nome da soli: se li hanno più persone, valgono per la prima
-        if cognome and cognome.lower() not in gia_c:
+        # cognome o nome da soli: se li hanno più persone non si sa chi sia → «[Tizio o Caio]» (vedi sotto)
+        if cognome and cnt_c[cognome.lower()] > 1:
+            omonimi.setdefault(("cognome", cognome), []).append(f)
+        elif cognome and cognome.lower() not in gia_c:
             gia_c.add(cognome.lower())
             cp.append(cognome)
-            if cnt_c[cognome.lower()] > 1:
-                note_p.append("il cognome «%s» è di più persone: da solo è stato sostituito con «%s»" % (cognome, f))
-        if nome and len(nome) >= 3 and nome.lower() not in gia_n:
+        if nome and len(nome) >= 3 and cnt_n[nome.lower()] > 1:
+            omonimi.setdefault(("nome", nome), []).append(f)
+        elif nome and len(nome) >= 3 and nome.lower() not in gia_n:
             gia_n.add(nome.lower())
             cp.append(nome)
-            if cnt_n[nome.lower()] > 1:
-                note_p.append("il nome «%s» è di più persone: da solo è stato sostituito con «%s»" % (nome, f))
         cp += [_norm(v) for v in (p.get("varianti", []) or [])]
         # «Anna Maria» anche come «Annamaria», «Gian Marco» come «Gianmarco»
         if nome and len(nome.split()) == 2:
@@ -1610,6 +1612,11 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
             coppie.append((o, f))
             if o.upper() != o:
                 coppie.append((o.upper(), f.upper()))
+    # «Rossi ha dichiarato» con due Rossi: segnaposto con i possibili pseudonimi, senza attribuirlo a uno solo
+    for (tipo, testo), fs in omonimi.items():
+        seg = "[" + " o ".join(dict.fromkeys(fs)) + "]"
+        coppie.append((testo, seg))
+        note_p.append("il %s «%s» è di più persone: da solo è diventato «%s», controlla chi è" % (tipo, testo, seg))
     tabella_s = []
     iS = iter(SOCIETA)
     k = 0

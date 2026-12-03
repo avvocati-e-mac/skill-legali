@@ -479,3 +479,26 @@ class NomeDaHash(unittest.TestCase):
             copia = Path(d) / "copia.md"
             copia.write_bytes(p.read_bytes())
             self.assertEqual(M.nome_uscita(copia), atteso)
+
+
+class Omonimi(unittest.TestCase):
+    """Cognome di più persone usato da solo: «[Tizio o Caia]», non lo pseudonimo della prima (scelta dell'utente)."""
+
+    def test_cognome_condiviso(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.md"
+            p.write_text("Mario Rossi e Lucia Rossi sono fratelli. Rossi ha dichiarato di non esserci.\n",
+                         encoding="utf-8")
+            dati = {"persone": [{"nome": "Mario", "cognome": "Rossi", "genere": "M", "varianti": []},
+                                {"nome": "Lucia", "cognome": "Rossi", "genere": "F", "varianti": []}],
+                    "societa": [], "ignora": [], "altri": []}
+            _, out = esegui_silenzioso(M.anonimizza, str(p), dati, uscita=d)
+            self.assertIn("TUTTI I CONTROLLI SUPERATI", out)
+            anon = (Path(d) / (M.nome_uscita(p) + "_ANON.md")).read_text(encoding="utf-8")
+            self.assertIn("Tizio e Caia sono fratelli", anon)
+            self.assertIn("[Tizio o Caia", anon)
+            self.assertNotIn("Rossi", anon)
+            r = Path(d) / "risposta.md"
+            r.write_text(anon, encoding="utf-8")
+            esegui_silenzioso(M.ripristina, str(r), str(Path(d) / (M.nome_uscita(p) + "_TABELLA.json")), uscita=d)
+            self.assertIn("Rossi ha dichiarato", (Path(d) / "risposta_RIPRISTINATO.md").read_text(encoding="utf-8"))
