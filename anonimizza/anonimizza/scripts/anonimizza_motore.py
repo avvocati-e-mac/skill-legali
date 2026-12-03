@@ -2167,23 +2167,53 @@ CONTORNO_PSEUDONIMI = set("""srl spa sas snc sapa scarl coop s r l p a studio le
 societa società persona e ed di del della dello sig sigra avv dott e c & ditta impresa""".split())
 
 
-def blocchi_ricontrollo(testo, blocco=2500):
-    """Divide il testo in pezzi di circa `blocco` caratteri, senza spezzare i paragrafi."""
-    out, cur = [], ""
+def blocchi_ricontrollo(testo, blocco=2500, sovrapposizione=200):
+    """Divide il testo in pezzi di al massimo `blocco` caratteri, senza spezzare i paragrafi quando possibile.
+    Un paragrafo più lungo si taglia tra le frasi o tra le parole. Ogni pezzo dopo il primo ripete le ultime
+    ~`sovrapposizione` battute del precedente: un nome a cavallo di due pezzi resta intero in almeno uno."""
+    pezzi = []
     for par in re.split(r"\n+", testo):
-        if len(cur) + len(par) > blocco and cur:
+        while len(par) > blocco:
+            taglio = max(par.rfind(". ", 0, blocco), par.rfind("; ", 0, blocco))
+            if taglio < blocco // 2:
+                taglio = par.rfind(" ", 0, blocco)
+            taglio = taglio + 1 if taglio > 0 else blocco
+            pezzi.append(par[:taglio])
+            par = par[taglio:].lstrip()
+        pezzi.append(par)
+    out, cur = [], ""
+    for par in pezzi:
+        if len(cur) + len(par) + 1 > blocco and cur.strip():
             out.append(cur)
-            cur = ""
+            coda = cur[-sovrapposizione:] if sovrapposizione else ""
+            spazio = coda.find(" ")
+            cur = coda[spazio + 1:] if 0 <= spazio < len(coda) - 1 else ""
+            if len(cur) + len(par) + 1 > blocco:
+                cur = ""
         cur += par + "\n"
     if cur.strip():
         out.append(cur)
     return out
 
 
-def ricontrolla_blocco(url, modello, b, timeout=180):
+def _pseudonimi_noti(tabella=None):
+    """Gli pseudonimi da non segnalare: quelli assegnati davvero (dalla TABELLA) oppure, senza TABELLA, tutti
+    i nomi di scuola e societari che il motore può usare."""
+    if tabella:
+        if isinstance(tabella, str):
+            with open(tabella, encoding="utf-8") as fh:
+                tabella = json.load(fh)
+        noti = set()
+        for x in (tabella.get("persone") or []) + (tabella.get("societa") or []):
+            noti.update(_token(x.get("fittizio", "")))
+    else:
+        noti = {x for coppia in RADICI for x in coppia} | set(SOCIETA)
+    return noti | {x.upper() for x in noti}
+
+
+def ricontrolla_blocco(url, modello, b, timeout=180, noti=None):
     """Chiede al modello i residui di un pezzo già pseudonimizzato; tiene solo stringhe presenti nel pezzo."""
-    noti = {x for coppia in RADICI for x in coppia} | set(SOCIETA)
-    noti |= {x.upper() for x in noti}
+    noti = _pseudonimi_noti() if noti is None else noti
     r = _chiama_modello(url, modello, [{"role": "system", "content": ISTRUZIONI_RICONTROLLO},
                                        {"role": "user", "content": b}], timeout,
                         schema=SCHEMA_RICONTROLLO, nome_schema="ricontrolla")
@@ -2191,29 +2221,35 @@ def ricontrolla_blocco(url, modello, b, timeout=180):
     for x in (r.get("residui") or []) if isinstance(r, dict) else []:
         t = (x.get("testo") or "").strip() if isinstance(x, dict) else ""
         tipo = x.get("tipo", "dato") if isinstance(x, dict) else "dato"
-        if len(t) < 2 or t in noti or re.search(r"\[[^\]]+\]", t):
-            continue
-        # «Gamma S.p.A.», «CAIO TIZIO», «Studio Legale Alfa e Beta»: solo pseudonimi e parole di contorno
-        parole = re.findall(r"[A-Za-zÀ-ÿ]+", t)
-        if parole and all(w in noti or w.lower() in CONTORNO_PSEUDONIMI or (len(w) == 1 and w.isupper())
-                          for w in parole):
-            continue
-        if t in b and (t, tipo) not in trovati:
-            trovati.append((t, tipo))
+        # «Rossi [comune 1]»: il segnaposto non è un residuo, il testo accanto forse sì
+        parti = [t] if "[" not in t else [p.strip(" ,;:-–—") for p in re.split(r"\s*\[[^\]]*\]\s*", t)]
+        for parte in parti:
+            if len(parte) < 2 or parte in noti:
+                continue
+            # «Gamma S.p.A.», «CAIO TIZIO», «Studio Legale Alfa e Beta»: solo pseudonimi e parole di contorno
+            parole = re.findall(r"[A-Za-zÀ-ÿ]+", parte)
+            if parole and all(w in noti or w.lower() in CONTORNO_PSEUDONIMI or (len(w) == 1 and w.isupper())
+                              for w in parole):
+                continue
+            if parte in b and (parte, tipo) not in trovati:
+                trovati.append((parte, tipo))
     return trovati
 
 
 def ricontrolla(percorso_anon, llm_url, modello=None, timeout=180, consenti_remoto=False, blocco=2500,
-                stampa=True):
+                stampa=True, tabella=None):
     """Secondo passaggio: il modello LOCALE rilegge il file già pseudonimizzato e segnala ciò che è sfuggito.
-    Restituisce [(testo, tipo)] con le sole stringhe che compaiono davvero nel file. Non modifica nulla."""
+    Restituisce [(testo, tipo)] con le sole stringhe che compaiono davvero nel file. Non modifica nulla.
+    Con `tabella` (la _TABELLA.json, letta solo in locale) si scartano solo gli pseudonimi assegnati davvero:
+    una società vera chiamata «Alfa» non viene scambiata per uno pseudonimo."""
     url = _url_locale(llm_url, consenti_remoto)
     doc = _Documento(percorso_anon)
     testo = "\n".join(t for _, t in doc.testi() if t.strip())
     blocchi = blocchi_ricontrollo(testo, blocco)
+    noti = _pseudonimi_noti(tabella)
     trovati = []
     for b in blocchi:
-        for x in ricontrolla_blocco(url, modello, b, timeout):
+        for x in ricontrolla_blocco(url, modello, b, timeout, noti):
             if x not in trovati:
                 trovati.append(x)
     if stampa:

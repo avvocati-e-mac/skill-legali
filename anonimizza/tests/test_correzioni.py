@@ -311,3 +311,37 @@ class SoloServerLocale(unittest.TestCase):
             for k, v in vecchi.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
         self.assertIn("voci", json.dumps(r))
+
+
+class RiletturaAPezzi(unittest.TestCase):
+    """Pezzi con limite rigido e sovrapposti; filtro con gli pseudonimi assegnati davvero (red team di Astra)."""
+
+    def test_limite_rigido_e_sovrapposizione(self):
+        frase = "Il sig. Tizio ha consegnato la merce al magazzino centrale. "
+        testo = frase * 120 + "\nFirmato: Gianfranco Bortolazzi\n" + frase * 30
+        pezzi = M.blocchi_ricontrollo(testo, 2500)
+        self.assertTrue(all(len(p) <= 2500 for p in pezzi), [len(p) for p in pezzi])
+        self.assertGreater(len(pezzi), 3)
+        for a, b in zip(pezzi, pezzi[1:]):   # ogni pezzo riprende la coda del precedente
+            self.assertIn(b[:40].strip(), a)
+        self.assertTrue(any("Gianfranco Bortolazzi" in p for p in pezzi))
+
+    def test_nome_a_cavallo_resta_intero(self):
+        testo = ("x" * 50 + " ") * 48 + "Gianfranco Bortolazzi " + ("y" * 50 + " ") * 48
+        pezzi = M.blocchi_ricontrollo(testo, 2500)
+        self.assertTrue(any("Gianfranco Bortolazzi" in p for p in pezzi))
+
+    def _risposta(self, residui):
+        orig = M._chiama_modello
+        M._chiama_modello = lambda *a, **k: {"residui": residui}
+        self.addCleanup(setattr, M, "_chiama_modello", orig)
+
+    def test_filtro_con_tabella(self):
+        b = "Alfa S.p.A. fornisce a Beta S.r.l. il materiale; firma Tizio per Rossi [comune 1]."
+        self._risposta([{"testo": "Alfa S.p.A.", "tipo": "societa"}, {"testo": "Beta S.r.l.", "tipo": "societa"},
+                        {"testo": "Tizio", "tipo": "persona"}, {"testo": "Rossi [comune 1]", "tipo": "persona"}])
+        tab = {"persone": [{"fittizio": "Tizio"}], "societa": [{"fittizio": "Alfa S.p.A."}]}
+        trovati = [t for t, _ in M.ricontrolla_blocco("u", None, b, noti=M._pseudonimi_noti(tab))]
+        self.assertEqual(trovati, ["Beta S.r.l.", "Rossi"])   # Beta non è stata assegnata: è una società vera
+        senza = [t for t, _ in M.ricontrolla_blocco("u", None, b)]
+        self.assertEqual(senza, ["Rossi"])

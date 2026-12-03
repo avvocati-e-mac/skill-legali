@@ -77,6 +77,8 @@ def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, t
                         shutil.rmtree(salvati)
                     salvati.mkdir(parents=True)
                     shutil.copy(prodotto, salvati / prodotto.name)
+                    for tab in out.glob("*_TABELLA.json"):   # resta in locale, serve al filtro della rilettura
+                        shutil.copy(tab, salvati / tab.name)
                     (salvati / "dati.json").write_text(
                         Path(dati).read_text(encoding="utf-8") if isinstance(dati, (str, Path))
                         else json.dumps(dati, ensure_ascii=False), encoding="utf-8")
@@ -84,7 +86,9 @@ def esegui(url, documenti=3, formato="docx", insieme="sviluppo", modello=None, t
                 misure1.append(m)
                 t0 = time.time()
                 try:
-                    res = M.ricontrolla(str(prodotto), url, modello=modello, timeout=timeout, stampa=False)
+                    tab = next(iter(sorted(prodotto.parent.glob("*_TABELLA.json"))), None)
+                    res = M.ricontrolla(str(prodotto), url, modello=modello, timeout=timeout, stampa=False,
+                                        tabella=str(tab) if tab else None)
                 except M.ErroreClassifica as e:
                     res = []
                     righe.append((gold["id"], "secondo passaggio fermato: %s" % e, 0))
