@@ -29,6 +29,7 @@ Dettagli tecnici e comandi per ripetere le prove: `TEST-REPORT.md`.
 | Verifica 2 | Codex GPT-6 Astra, senza accesso al programma | 8 (appello civile, ricorso TAR, testamento olografo, denuncia di sinistro, licenziamento disciplinare, accesso agli atti, ricevuta di deposito telematico, elenco creditori in sovraindebitamento) | 8 | verifica indipendente |
 | Sviluppo 2 | Claude (stessi 19 tipi, nuovi esemplari) | 19 | 38 | scelta della combinazione dei rilettori |
 | Verifica 3 | Codex GPT-6 Astra, senza accesso al programma | 8 nuovi (opposizione a ingiunzione, compravendita notarile, esposto all'ordine, relazione dei servizi sociali, comodato di attrezzature, referto di pronto soccorso, inventario ereditario, deposito di opere) | 40 (5 esemplari per tipo) | misura finale, una sola volta, con regole fissate prima |
+| Verifica 4 | Codex GPT-6 Astra, senza accesso al programma né agli altri gruppi | 8 nuovi (memoria istruttoria, assemblea societaria, affitto di ramo d'azienda, nomina di arbitro, riabilitazione penale, dichiarazione del terzo pignorato, assenso al viaggio del minore, accordo di riservatezza) | 40 | misura delle correzioni, una sola volta, con regole fissate prima |
 | Red team alla cieca | agente che non vedeva il programma | 30 casi difficili | — | ricerca di falle |
 | ai4privacy | raccolta pubblica | frasi brevi, non atti | 1000 frasi italiane | prova esterna |
 
@@ -197,7 +198,36 @@ andranno verificate su un quarto gruppo di documenti nuovo.
 
 ---
 
-## 8. Red team alla cieca
+## 8. Quarto gruppo di verifica — misura delle correzioni (40 documenti)
+
+Regole fissate prima in `PREREGISTRAZIONE-verifica4.md`. Il programma include le correzioni nate dal gruppo 3 e
+dal red team di Astra.
+
+**Prova oracolo:** 99,9% dei dati protetti, 270/270 elementi da lasciare in chiaro, nessun documento bloccato.
+
+| Rilettura dopo Qwen | Documenti prodotti | Dati protetti | Diretti | Indiretti | Da lasciare in chiaro | Segnalazioni per documento |
+|---|---|---|---|---|---|---|
+| nessuna | 40/40 | 78,9% | 773/895 | 40/135 | 270/270 | 0 |
+| Rizzo + Qwen (riserva) | 40/40 | 93,4% | 866/895 | 96/135 | 254/270 | 5,4 |
+| **Rizzo + ds4 (principale)** | 40/40 | **96,0%** | 879/895 | **110/135** | **266/270** | 6,3 |
+
+| Soglia | Risultato | Esito |
+|---|---|---|
+| Documenti prodotti ≥ 38/40 | 40/40 | ✅ |
+| Dati protetti ≥ 95% | 96,0% | ✅ |
+| Da lasciare in chiaro conservati ≥ 98% | 98,5% | ✅ |
+
+**Tutte le soglie sono raggiunte con la combinazione principale.** Senza ds4 (riserva) no.
+
+Da notare:
+- senza rilettura questo gruppo è molto più difficile del terzo (78,9%): pieno di codici e identificativi insoliti;
+- la rilettura lo recupera quasi tutto, ma con 6,3 segnalazioni per documento, applicate in automatico;
+- tipi di atto più deboli: nomina di arbitro (89%), riabilitazione penale (90%), memoria istruttoria (93%);
+- restano scoperti soprattutto codici insoliti, numeri di ruolo e descrizioni.
+
+---
+
+## 9. Red team alla cieca
 
 | Casi | Superati | Aperto |
 |---|---|---|
@@ -213,7 +243,7 @@ Problemi trovati e corretti in questa fase:
 
 ---
 
-## 9. Prova esterna — ai4privacy (1000 frasi italiane)
+## 10. Prova esterna — ai4privacy (1000 frasi italiane)
 
 Le persone sono date al programma come farebbe un classificatore perfetto.
 
@@ -231,7 +261,7 @@ Restano per scelta date, orari e città citate senza contesto: in un atto servon
 
 ---
 
-## 10. Conclusioni provvisorie
+## 11. Conclusioni provvisorie
 
 1. **Sui documenti di sviluppo il programma è molto affidabile:** 100% con dati completi, 99,3% con Qwen locale.
 2. **Su atti nuovi, scritti da un altro autore, il riconoscimento automatico scende:**
@@ -254,13 +284,12 @@ Restano per scelta date, orari e città citate senza contesto: in un atto servon
    | Controllo di nomi e codici | Rizzo, sul file originale |
    | Riserva senza ds4 | Rizzo + Qwen (96,5%, ma più coperture sbagliate) |
 
-5. **La misura finale non supera tutte le soglie.** Il programma copre ancora per errore troppe cose da lasciare in chiaro (92,3% conservate contro il 98% richiesto). La causa trovata, le date con i punti, è corretta, ma va verificata su documenti nuovi.
-6. **Non è pronto per un uso reale senza revisione.** La revisione dell'avvocato resta indispensabile. Prima di pubblicare servono:
-   - un quarto gruppo di verifica;
-   - documenti reali;
-   - le correzioni proposte dal red team di Astra (`REDTEAM-astra.md`).
+5. **Sul gruppo 3 una soglia non era raggiunta** (coperture sbagliate per date con i punti). Corrette le cause, **sul gruppo 4, nuovo, la combinazione principale supera tutte le soglie** (96,0% protetti, 98,5% conservati, 40/40 prodotti). Senza ds4 le soglie non si raggiungono.
+6. **La revisione dell'avvocato resta indispensabile.** Prima di pubblicare servono ancora:
+   - una prova su documenti reali (PDF convertiti con Docling);
+   - una decisione sugli omonimi (oggi il cognome da solo va alla prima persona).
 
-## 11. Installazioni fatte (con consenso)
+## 12. Installazioni fatte (con consenso)
 
 | Cosa | Dove | Come toglierlo |
 |---|---|---|
@@ -269,10 +298,10 @@ Restano per scelta date, orari e città citate senza contesto: in un atto servon
 
 Rizzo **non fa parte della skill**: richiede librerie esterne e non funziona in LM Studio Bionic.
 
-## 12. Ancora da fare
+## 13. Ancora da fare
 
-- Quarto gruppo di verifica, scritto da un autore che non conosce il programma, per misurare le correzioni nate dal gruppo 3.
 - Documenti reali (PDF convertiti con Docling) e prova con avvocati.
-- Correzioni proposte da Astra: scrittura del file solo dopo i controlli, immagini nei Word, rilettura a pezzi sovrapposti.
+- Nome dei file prodotti ricavato dall'hash del contenuto dell'originale.
+- Omonimi: a chi va il cognome da solo quando due persone lo condividono.
 - Scheda di revisione con le segnalazioni della rilettura da confermare.
 - Giro completo con ripristino dei nomi (livello E) e tentativo di reidentificazione (livello F).

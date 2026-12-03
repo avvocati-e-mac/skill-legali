@@ -158,6 +158,34 @@ all'ordine, opposizione a ingiunzione e relazione dei servizi 96%, pronto soccor
 Entrambe corrette nel commit 7451c28, con test. **Le correzioni non cambiano i numeri qui sopra**: andranno misurate
 su un quarto insieme nuovo.
 
+## Quarto insieme di verifica — misura preregistrata (Codex GPT-6 Astra, 8 tipi × 5 semi = 40 docx)
+
+Procedura, configurazioni e soglie in `PREREGISTRAZIONE-verifica4.md` (commit c0969ec); una sola misura. Motore con
+le correzioni nate da verifica3 e dal red team di Astra (date non telefoni, comune+via, scrittura dopo i controlli,
+niente proxy, rilettura sovrapposta con TABELLA, immagini tolte, minuscolo dal contesto).
+
+**Oracolo:** 99,9% (895/895 diretti, 134/135 indiretti), negativi 270/270, nessun file bloccato.
+
+**Livello D:**
+
+| Configurazione | Prodotti | Protetti | Diretti | Indiretti | Negativi | Segnalazioni/doc | Non attese |
+|---|---|---|---|---|---|---|---|
+| nessuna rilettura | 40/40 | 78,9% | 773/895 | 40/135 | 270/270 | 0 | 0 |
+| `qwen [+sedi]` | 40/40 | 90,0% | 846/895 | 81/135 | 254/270 | 3,5 | 28 |
+| `ds4 [+sedi]` | 40/40 | 94,6% | 871/895 | 103/135 | 266/270 | 4,5 | 8 |
+| riserva `rizzo_orig + qwen` | 40/40 | 93,4% | 866/895 | 96/135 | 254/270 | 5,4 | 28 |
+| **principale `rizzo_orig + ds4`** | 40/40 | **96,0%** | 879/895 | **110/135** | **266/270** | 6,3 | 8 |
+
+**Soglie preregistrate (principale):** prodotti 40/40 ≥ 38 ✅; richiamo 96,0% ≥ 95% ✅; negativi 98,5% ≥ 98% ✅.
+**Tutte raggiunte.** La riserva senza ds4 non le raggiunge (negativi 94,1%, richiamo 93,4%).
+
+Senza rilettura il richiamo è molto più basso che su verifica3 (78,9% contro 93,8%): restano soprattutto codici e
+identificativi insoliti («altro» diretto: 115 entità). Per famiglia (principale): assemblea societaria e
+dichiarazione del terzo 100%, affitto di ramo d'azienda e assenso al viaggio del minore 99%, accordo di riservatezza
+97%, memoria istruttoria 93%, riabilitazione penale 90%, nomina di arbitro 89%. Restano 16 «altro» diretti,
+12 numeri di ruolo, 11 indiretti, 2 comuni. Costo: 6,3 segnalazioni per documento applicate in automatico; la
+rilettura ds4 ha richiesto circa 30 minuti per 40 documenti su Mac 32 GB.
+
 ## Red team alla cieca
 
 28 casi di pseudonimizzazione e 2 di ripristino, scritti da un agente che non vedeva il motore (`tests/red_team/casi.py`):
@@ -186,8 +214,6 @@ e in parte svizzere: misurano le regole su testi scritti da altri, non il flusso
 
 ## Ancora da misurare
 
-- Quarto insieme di verifica, nuovo e scritto da un autore che non conosce il motore, per misurare le correzioni
-  emerse da verifica3.
 - Documenti reali (PDF → Docling) e revisione di avvocati, come proposto dal red team di Astra (`REDTEAM-astra.md`).
 - Livello E: giro completo con ripristino; confronto tra gli stili «scuola» e «codici».
 - Livello F: tentativo di reidentificazione.

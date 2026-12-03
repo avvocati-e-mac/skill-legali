@@ -35,10 +35,15 @@ dati in scratchpad (fuori repo), 68,3% totale (vedi TEST-REPORT). TEST-REPORT ag
   prodotti, 39/40 prodotti, negativi 92,3% (soglia 98% NON raggiunta). Cause corrette dopo (7451c28): date
   gg.mm.aaaa prese per telefoni; «Persona A Mevia» letto come comune + via. Verifica 1, 2 e 3 ormai NON indipendenti.
 
+- Correzioni di Astra fatte: scrittura dopo i controlli, niente proxy/redirect, rilettura sovrapposta con TABELLA,
+  immagini tolte nei docx (`--tieni-immagini`), minuscolo dal contesto.
+- Verifica 4 (`PREREGISTRAZIONE-verifica4.md`): principale rizzo_orig + ds4 96,0%, negativi 266/270, 40/40 → soglie
+  raggiunte. Riserva senza ds4 no (93,4%, 254/270). Anche verifica 4 ora è consumata.
+
 ## Da fare
-1. Quarto insieme di verifica scritto da un autore cieco (Codex), preregistrazione, misura unica.
-2. Correzioni di Astra: scrivere `_ANON` solo dopo i controlli (atomico), immagini nei docx, codici d'uscita,
-   rilettura con pezzi sovrapposti e filtro più stretto, nomi dei file originali in modalità riservata.
+1. Nome dei file di uscita = `documento-<sha256 del contenuto originale, 10 cifre>` (deciso dall'utente, semplice,
+   senza chiave segreta).
+2. Omonimi (decisione dell'utente da chiedere); codici d'uscita.
 3. Comando `ricontrolla` da riga di comando e SKILL.md con il secondo passaggio facoltativo.
 4. Da gennaio 2027 (Mac Studio 96 GB) rimisurare i tempi di ds4.
 5. Restano aperti: «v. Roma 7»; date e città senza contesto (scelta di progetto, da discutere con l'utente).
