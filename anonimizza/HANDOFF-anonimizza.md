@@ -27,11 +27,21 @@ alfanumerici senza etichetta, partita IVA con IT, carte (Luhn), cascina/vocabolo
 nascita casuali del generatore. Soglie piene su 190 documenti (100%, 1020/1020). ai4privacy: `tests/ai4privacy.py`,
 dati in scratchpad (fuori repo), 68,3% totale (vedi TEST-REPORT). TEST-REPORT aggiornato.
 
+## Stato al 3 dicembre 2026 (sera)
+- Riepilogo leggibile: `RISULTATI-TEST.md`; dettagli e comandi: `TEST-REPORT.md`; red team: `REDTEAM-astra.md`.
+- Secondo passaggio (rilettura) e combinazione dei rilettori: `tests/livello_d.py --cartella/--solo-rilettura`,
+  `tests/rizzo_pii.py salva` (venv `~/.cache/anonimizza/rizzo-venv`), `tests/combinazioni.py`.
+- Verifica 3 misurata una volta secondo `PREREGISTRAZIONE-verifica3.md`: principale rizzo_orig + ds4 97,1% sui
+  prodotti, 39/40 prodotti, negativi 92,3% (soglia 98% NON raggiunta). Cause corrette dopo (7451c28): date
+  gg.mm.aaaa prese per telefoni; «Persona A Mevia» letto come comune + via. Verifica 1, 2 e 3 ormai NON indipendenti.
+
 ## Da fare
-1. FATTO: ds4 con `--timeout 1800`: 19/19, 97,1%, 89–402 s/doc (Qwen 97,3%, 20–68 s). Stesso motore per entrambi,
-   precedente ai fix sui numeri di pratica. Da rifare Qwen sui 19 tipi con il motore attuale.
-2. Misura finale sull'insieme di verifica, una sola volta: `misura.py --insieme verifica`.
-3. Restano aperti: «v. Roma 7»; date e città senza contesto (scelta di progetto, da discutere con l'utente).
+1. Quarto insieme di verifica scritto da un autore cieco (Codex), preregistrazione, misura unica.
+2. Correzioni di Astra: scrivere `_ANON` solo dopo i controlli (atomico), immagini nei docx, codici d'uscita,
+   rilettura con pezzi sovrapposti e filtro più stretto, nomi dei file originali in modalità riservata.
+3. Comando `ricontrolla` da riga di comando e SKILL.md con il secondo passaggio facoltativo.
+4. Da gennaio 2027 (Mac Studio 96 GB) rimisurare i tempi di ds4.
+5. Restano aperti: «v. Roma 7»; date e città senza contesto (scelta di progetto, da discutere con l'utente).
 
 ## Regole
 Dopo ogni modifica al motore: rigenerare `anonimizza.skill` (`zip -qrD anonimizza.skill anonimizza -x '*/__pycache__/*' '*.DS_Store'`),
