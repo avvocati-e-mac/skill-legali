@@ -213,6 +213,19 @@ RILEVATORI = [
      [(1, "[comune]")], None),
     ("comune_nascita", _c(rf"(?<!\w)(?i:nat[oa]|nati|nate)\s+(?i:il|in\s+data|in\s+data\s+del)\s*{DATA}\s*,?\s+"
                           rf"(?i:a|in)\s+({COMUNE}{PROV})"), [(1, "[comune]")], None),
+    # dati catastali: «foglio 12, particella 345, sub. 6», «fg. 3 mapp. 77»
+    ("catasto", _c(r"(?<!\w)(?i:foglio|fg\.?)\s*(?i:n\.\s*)?\d{1,4}\s*[,;]?\s*(?:(?i:e\s+)?(?i:particella|part\.|p\.\s?lla|"
+                   r"mappale|mapp\.?|map\.)\s*(?i:n\.\s*)?\d{1,5}(?:\s*[/-]\s*\d{1,4})?)"
+                   r"(?:\s*[,;]?\s*(?i:subalterno|sub\.?)\s*(?i:n\.\s*)?\d{1,4})?"), [(0, "[dati catastali]")], None),
+    # coordinate geografiche con emisfero («45.4642 N, 9.1900 E») o dopo un'etichetta («GPS: 45.4642, 9.1900»)
+    ("coordinate", _c(r"(?<![\w.])\d{1,2}[.,]\d{3,7}\s*°?\s*[NS](?![\w])\s*[,;]?\s*\d{1,3}[.,]\d{3,7}\s*°?\s*[EOW](?!\w)"),
+     [(0, "[coordinate]")], None),
+    ("coordinate_etichetta", _c(r"(?i:coordinate(?:\s+gps)?|gps|lat(?:itudine)?\.?(?:\s*/\s*long?(?:itudine)?\.?)?)"
+                                r"\s*[:=]?\s*(-?\d{1,2}[.,]\d{3,7}\s*°?\s*[NS]?\s*[,;/]\s*-?\d{1,3}[.,]\d{3,7}\s*°?\s*[EOW]?)(?![\d])"),
+     [(1, "[coordinate]")], None),
+    ("indirizzo_ip", _c(r"(?i:indirizzo\s+ip|ip|i\.p\.)\s*(?i:n\.\s*)?[:=]?\s*"
+                        r"((?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d))(?![\d.])"),
+     [(1, "[indirizzo IP]")], None),
     ("documento_cie", _c(r"(?<![A-Za-z0-9])[A-Z]{2}\d{5}[A-Z]{2}(?![A-Za-z0-9])"), [(0, "[documento]")], None),
     ("url_social", _c(r"(?i)(?<![\w@/.])(?:https?://)?(?:[a-z0-9-]+\.)*(?:facebook|linkedin|instagram|twitter|x|"
                       r"tiktok|youtube|threads|telegram|t|wa|github)\.(?:com|me|net)/[^\s<>()\[\]\"'«»]+"),
@@ -1570,6 +1583,23 @@ def _prepara(DATI, testo_doc, dubbi=(), stile="scuola", precedente=None):
     return uniche, tabella_p, tabella_s, tabella_a, ripr, note_p
 
 
+# fonti pubbliche citate negli atti: i loro link restano (norme, sentenze, Garante, Gazzetta)
+FONTI_PUBBLICHE = re.compile(r"(?i)(?:^|[./@])(?:normattiva\.it|gazzettaufficiale\.it|giustizia\.it|"
+                             r"giustizia-amministrativa\.it|cortecostituzionale\.it|cortedicassazione\.it|"
+                             r"garanteprivacy\.it|[a-z0-9-]+\.gov\.it|gov\.it|europa\.eu|senato\.it|camera\.it|"
+                             r"agenziaentrate\.gov\.it|inps\.it|inail\.it|istat\.it|bancaditalia\.it|consob\.it|"
+                             r"ilcaso\.it|anticorruzione\.it|agcm\.it|w3\.org|doi\.org)(?:[/:?#]|$)")
+
+
+def _url_con_percorso_privato(u):
+    """Un link profondo (con un percorso dopo il dominio) può indicare una pratica, un fascicolo o una persona:
+    si sostituisce, salvo che punti a una fonte giuridica pubblica."""
+    dominio_e_resto = re.sub(r"(?i)^(?:https?://)?", "", u).rstrip(".,;:")
+    if "/" not in dominio_e_resto or not dominio_e_resto.split("/", 1)[1].strip("/"):
+        return False
+    return not FONTI_PUBBLICHE.search(dominio_e_resto.split("/", 1)[0] + "/")
+
+
 URL_RX = re.compile(r"(?i)(?<![\w@])(?:https?://|www\.)[^\s<>()\[\]\"'«»]+|(?<![\w@/.])(?:[a-z0-9-]+\.)+"
                     r"(?:it|com|eu|net|org|me)/[^\s<>()\[\]\"'«»]+")
 
@@ -1664,7 +1694,7 @@ class _Sostitutore:
                         cand.append((a, a + len(w), self.campi[w], w))
             for m in URL_RX.finditer(t):
                 compatto = re.sub(r"[^a-z0-9]", "", m.group(0).lower())
-                if any(k and k in compatto for k in self.chiavi_url):
+                if any(k and k in compatto for k in self.chiavi_url) or _url_con_percorso_privato(m.group(0)):
                     cand.append((m.start(), m.end(), "[url]", m.group(0)))
             if self.componenti:
                 for m in TOKEN_COMPOSTO.finditer(t):

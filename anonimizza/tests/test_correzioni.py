@@ -151,5 +151,42 @@ class NatoAInizioParola(unittest.TestCase):
         self.assertIn("[data]", segn)
 
 
+class DatiTecniciSenzaNome(unittest.TestCase):
+    """Dati che identificano un bene, un luogo o un fascicolo anche senza nomi di persona."""
+
+    def _segn(self, t):
+        return {x[2] for x in M.rileva(t)}
+
+    def test_catasto(self):
+        self.assertIn("[dati catastali]", self._segn("censito al foglio 12, particella 345, sub. 6"))
+        self.assertIn("[dati catastali]", self._segn("in catasto fg. 3 mapp. 77/2"))
+        self.assertEqual(self._segn("si veda il foglio 3 del verbale"), set())
+
+    def test_coordinate_e_ip(self):
+        self.assertIn("[coordinate]", self._segn("rilevato a 45.12345 N, 9.87654 E"))
+        self.assertIn("[coordinate]", self._segn("GPS: 45.4642, 9.1900"))
+        self.assertIn("[indirizzo IP]", self._segn("accesso dall'IP 10.1.2.3 alle 9"))
+        self.assertEqual(self._segn("importo di 45.123,40 euro, paragrafo 1.2.3.4"), set())
+
+    def test_link_profondi_privati_e_fonti_pubbliche(self):
+        self.assertTrue(M._url_con_percorso_privato("https://archivio.esempio.it/pratica/12/copia"))
+        self.assertFalse(M._url_con_percorso_privato("https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990;241"))
+        self.assertFalse(M._url_con_percorso_privato("https://eur-lex.europa.eu/legal-content/IT/TXT/?uri=CELEX:32016R0679"))
+        self.assertFalse(M._url_con_percorso_privato("www.studioesempio.it"))
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "atto.md"
+            p.write_text("Copia su https://archivio.esempio.it/fascicolo/77/copia e norma su "
+                         "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241\n", encoding="utf-8")
+            dati = {"persone": [], "societa": [], "altri": [], "ignora": []}
+            for _ in range(3):
+                _, out = esegui_silenzioso(M.anonimizza, str(p), dati, uscita=d)
+                if "NON CLASSIFICATE" not in out:
+                    break
+                dati["ignora"] += [w.strip() for w in out.split("NON CLASSIFICATE:")[1].splitlines()[0].split(",")]
+            testo = next(Path(d).glob("*_ANON*")).read_text(encoding="utf-8")
+        self.assertNotIn("fascicolo/77", testo)
+        self.assertIn("normattiva.it", testo)
+
+
 if __name__ == "__main__":
     unittest.main()
