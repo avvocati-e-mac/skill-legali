@@ -103,6 +103,61 @@ Il distacco dall'oracolo viene dai dati che l'avvocato indica a mano (codici di 
 dati catastali, URL, coordinate, dati sanitari descritti a parole). rizzo-pii (0,4 s per pezzo) va in un ambiente
 Python separato e non fa parte della skill (`tests/rizzo_pii.py`). Campione piccolo: 7 documenti misurati.
 
+## Combinazioni dei rilettori — scelta su 38 nuovi documenti di sviluppo (semi 191–228)
+
+Rilevazioni salvate una volta (`livello_d.py --cartella`, `rizzo_pii.py salva`) e regole confrontate offline con
+`tests/combinazioni.py`. Classificazione Qwen3.6-35B-A3B; documenti bloccati contati come «non protetti».
+
+| Configurazione | Protetti | Negativi | Segnalazioni/doc |
+|---|---|---|---|
+| nessuna rilettura | 99,4% (741/744 diretti, 147/149 indiretti) | 204/204 | 0 |
+| unioni di tutte le segnalazioni | 100% | 195–198/204 | 3–4 |
+| `rizzo_orig + ds4 [categoria] [+sedi]` | **100%** | **204/204** | 1,2 |
+| `rizzo_orig + qwen [categoria] [+sedi]` | 99,8% | 203/204 | 1,0 |
+| `ds4 [+sedi]` | 100% | 204/204 | 1,1 |
+
+Regola «per categoria»: rizzo sul file originale conta da solo per nomi e codici con punteggio ≥ 0,8 e solo se il
+testo è ancora in chiaro nel file pseudonimizzato; città ed enti di rizzo solo se un modello linguistico concorda;
+mai coperte le sedi d'ufficio. Corretto in questa fase: le segnalazioni che contengono uno pseudonimo («Caia fermo»)
+bloccavano fino a 4 documenti su 38; ora le voci di `altri` assenti dall'originale sono ignorate con una nota.
+
+## Terzo insieme di verifica — misura preregistrata (Codex GPT-6 Astra, 8 tipi × 5 semi = 40 docx)
+
+Procedura, configurazioni e soglie fissate prima in `PREREGISTRAZIONE-verifica3.md` (commit 6deea39); una sola
+misura, motore invariato. Gli 8 tipi di atto valgono come 8 famiglie strutturali, non 40 prove indipendenti.
+
+**Oracolo:** 100% (945/945 diretti, 75/75 indiretti) in tutti i formati, nessun file bloccato, negativi 148/160.
+
+**Livello D:**
+
+| Configurazione | Documenti prodotti | Protetti nei prodotti | Complessivo | Diretti | Indiretti | Negativi | Segnalazioni/doc |
+|---|---|---|---|---|---|---|---|
+| nessuna rilettura | 39/40 | 93,8% | 91,3% | 900/945 | 31/75 | 144/156 | 0 |
+| `qwen [+sedi]` | 39/40 | — | 93,3% | 915/945 | 37/75 | 138/156 | 1,3 |
+| `ds4 [+sedi]` | 39/40 | — | 94,1% | 914/945 | 46/75 | 144/156 | 1,3 |
+| riserva `rizzo_orig + qwen` | 39/40 | 96,5% | 93,9% | 917/945 | 41/75 | 138/156 | 1,6 |
+| **principale `rizzo_orig + ds4`** | 39/40 | **97,1%** | **94,5%** | 914/945 | **50/75** | 144/156 | 1,6 |
+
+Il complessivo conta il documento bloccato come «non protetto»; la differenza con la base è significativa in modo
+appaiato (McNemar, +33/−0; valore descrittivo).
+
+**Soglie preregistrate (configurazione principale):** documenti prodotti 39/40 ≥ 38 ✅; richiamo sui prodotti
+97,1% ≥ 95% ✅; negativi 92,3% < 98% ❌. **Soglia non raggiunta.**
+
+Per famiglia (principale): comodato attrezzature e deposito opere 100%, compravendita notarile 99%, esposto
+all'ordine, opposizione a ingiunzione e relazione dei servizi 96%, pronto soccorso 92%, inventario ereditario 79%
+(e un esemplare bloccato). Restano scoperti 17 indiretti «altro» (ruoli, descrizioni), 5 email, 4 numeri di ruolo,
+2 date di nascita, 1 telefono.
+
+**Cause trovate dopo la misura** (diagnosi, non nuova misura):
+1. Tutti i 12 negativi persi sono date «gg.mm.aaaa» coperte come `[telefono]` (prefisso «08» + 6 cifre).
+   Accade già al primo passaggio e anche con l'oracolo.
+2. Il documento bloccato: dopo la sostituzione, «Persona A Mevia» veniva letto come «a Me» + «via…» (regola
+   comune seguito da indirizzo) e il controllo finale eliminava il file.
+
+Entrambe corrette nel commit 7451c28, con test. **Le correzioni non cambiano i numeri qui sopra**: andranno misurate
+su un quarto insieme nuovo.
+
 ## Red team alla cieca
 
 28 casi di pseudonimizzazione e 2 di ripristino, scritti da un agente che non vedeva il motore (`tests/red_team/casi.py`):
@@ -131,7 +186,8 @@ e in parte svizzere: misurano le regole su testi scritti da altri, non il flusso
 
 ## Ancora da misurare
 
-- Insieme di verifica (alla fine della messa a punto).
-- Livello D ripetuto con il motore attuale, e ds4 con attesa lunga (in corso).
+- Quarto insieme di verifica, nuovo e scritto da un autore che non conosce il motore, per misurare le correzioni
+  emerse da verifica3.
+- Documenti reali (PDF → Docling) e revisione di avvocati, come proposto dal red team di Astra (`REDTEAM-astra.md`).
 - Livello E: giro completo con ripristino; confronto tra gli stili «scuola» e «codici».
 - Livello F: tentativo di reidentificazione.

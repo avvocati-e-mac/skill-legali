@@ -27,6 +27,8 @@ Dettagli tecnici e comandi per ripetere le prove: `TEST-REPORT.md`.
 | Sviluppo | Claude, conoscendo il programma | 19 (citazione, ricorso lavoro, locazione, verbale, perizia, PEC, sentenza, procura, decreto ingiuntivo, comparsa, querela, precetto, assemblea condominiale, contratto di lavoro, email, scansione OCR, CTU, separazione con minori…) | 190 (10 esemplari per tipo) | messa a punto |
 | Verifica 1 | in parte un agente che non vedeva il programma | 10 | 10 | verifica, poi usato anche per correzioni |
 | Verifica 2 | Codex GPT-6 Astra, senza accesso al programma | 8 (appello civile, ricorso TAR, testamento olografo, denuncia di sinistro, licenziamento disciplinare, accesso agli atti, ricevuta di deposito telematico, elenco creditori in sovraindebitamento) | 8 | verifica indipendente |
+| Sviluppo 2 | Claude (stessi 19 tipi, nuovi esemplari) | 19 | 38 | scelta della combinazione dei rilettori |
+| Verifica 3 | Codex GPT-6 Astra, senza accesso al programma | 8 nuovi (opposizione a ingiunzione, compravendita notarile, esposto all'ordine, relazione dei servizi sociali, comodato di attrezzature, referto di pronto soccorso, inventario ereditario, deposito di opere) | 40 (5 esemplari per tipo) | misura finale, una sola volta, con regole fissate prima |
 | Red team alla cieca | agente che non vedeva il programma | 30 casi difficili | — | ricerca di falle |
 | ai4privacy | raccolta pubblica | frasi brevi, non atti | 1000 frasi italiane | prova esterna |
 
@@ -128,7 +130,74 @@ Osservazioni:
 
 ---
 
-## 6. Red team alla cieca
+## 6. Come combinare i rilettori — scelta su 38 nuovi documenti di sviluppo
+
+Ogni rilettore ha girato una sola volta; le sue segnalazioni sono state salvate e combinate in modi diversi senza
+rifar girare i modelli.
+
+| Rilettura dopo Qwen | Dati protetti | Da lasciare in chiaro conservati | Segnalazioni per documento |
+|---|---|---|---|
+| nessuna | 99,4% | 204/204 | 0 |
+| tutte le segnalazioni sommate | 100% | 195–198/204 | 3–4 |
+| **Rizzo + ds4, regola per tipo di dato** | **100%** | **204/204** | 1,2 |
+| Rizzo + Qwen, regola per tipo di dato | 99,8% | 203/204 | 1,0 |
+| solo ds4 | 100% | 204/204 | 1,1 |
+
+**Regola per tipo di dato:**
+- Rizzo, sul file originale, conta da solo per nomi e codici, e solo se sono ancora in chiaro;
+- per città ed enti serve la conferma di un modello;
+- le sedi degli uffici («Tribunale di…») non si coprono mai.
+
+Sommare tutto copre per errore tribunali e citazioni: scartato.
+
+Difetto corretto in questa fase: segnalazioni che mescolano pseudonimo e testo vero («Caia fermo») facevano
+bloccare fino a 4 documenti su 38. Ora vengono ignorate con un avviso.
+
+---
+
+## 7. Terzo gruppo di verifica — la misura finale (40 documenti)
+
+Prima di misurare ho scritto e salvato su GitHub `PREREGISTRAZIONE-verifica3.md`: quali combinazioni misurare,
+come, e quali soglie raggiungere. Il programma non è stato toccato fino alla fine della misura.
+
+**Prova oracolo:** 100% dei dati protetti, nessun documento bloccato; 148/160 elementi da lasciare in chiaro.
+
+**Prova con i modelli locali:**
+
+| Rilettura dopo Qwen | Documenti prodotti | Dati protetti nei documenti prodotti | Contando il bloccato come fallito | Diretti | Indiretti | Da lasciare in chiaro conservati |
+|---|---|---|---|---|---|---|
+| nessuna | 39/40 | 93,8% | 91,3% | 900/945 | 31/75 | 144/156 |
+| Rizzo + Qwen (riserva) | 39/40 | 96,5% | 93,9% | 917/945 | 41/75 | 138/156 |
+| **Rizzo + ds4 (principale)** | 39/40 | **97,1%** | **94,5%** | 914/945 | **50/75** | 144/156 |
+
+**Soglie fissate prima (combinazione principale):**
+
+| Soglia | Risultato | Esito |
+|---|---|---|
+| Documenti prodotti ≥ 38/40 | 39/40 | ✅ |
+| Dati protetti nei documenti prodotti ≥ 95% | 97,1% | ✅ |
+| Da lasciare in chiaro conservati ≥ 98% | 92,3% | ❌ |
+
+**La soglia sugli elementi da lasciare in chiaro non è raggiunta: lo dichiaro così com'è.**
+
+Per tipo di atto (principale): comodato e deposito di opere 100%, compravendita 99%, esposto, opposizione e
+relazione dei servizi 96%, pronto soccorso 92%, **inventario ereditario 79%** (più un esemplare bloccato).
+
+Cosa resta in chiaro: soprattutto ruoli e descrizioni (17), poi email (5), numeri di ruolo (4), date di nascita (2),
+un telefono.
+
+**Perché, scoperto dopo la misura:**
+1. Le 12 coperture sbagliate sono tutte **date scritte con i punti** («08.11.2027»), scambiate per numeri di
+   telefono che iniziano con 08. Succede già al primo passaggio, anche con i dati perfetti.
+2. Il documento bloccato: dopo la sostituzione il testo «Persona A Mevia» veniva letto come «a Me, via…», cioè
+   un comune seguito da un indirizzo, e il controllo finale eliminava il file per prudenza.
+
+Entrambi i difetti sono corretti e coperti da test. **I numeri qui sopra restano quelli misurati:** le correzioni
+andranno verificate su un quarto gruppo di documenti nuovo.
+
+---
+
+## 8. Red team alla cieca
 
 | Casi | Superati | Aperto |
 |---|---|---|
@@ -144,7 +213,7 @@ Problemi trovati e corretti in questa fase:
 
 ---
 
-## 7. Prova esterna — ai4privacy (1000 frasi italiane)
+## 9. Prova esterna — ai4privacy (1000 frasi italiane)
 
 Le persone sono date al programma come farebbe un classificatore perfetto.
 
@@ -162,25 +231,36 @@ Restano per scelta date, orari e città citate senza contesto: in un atto servon
 
 ---
 
-## 8. Conclusioni provvisorie
+## 10. Conclusioni provvisorie
 
 1. **Sui documenti di sviluppo il programma è molto affidabile:** 100% con dati completi, 99,3% con Qwen locale.
-2. **Su atti nuovi, scritti da un altro autore, il riconoscimento automatico scende** (75,9% con Qwen). La differenza sta quasi tutta nei codici e nelle descrizioni insolite, che solo l'avvocato o una rilettura possono indicare.
-3. **La rilettura aiuta:**
-   - da sola fino a +9 punti (Rizzo);
-   - combinando rilettori fino a +14 punti (90,2%);
-   - più rilettori aumentano però le coperture sbagliate di citazioni e tribunali, quindi le segnalazioni vanno confermate dall'avvocato, non applicate in automatico.
-4. **Combinazione più promettente:**
+2. **Su atti nuovi, scritti da un altro autore, il riconoscimento automatico scende:**
+   - 75,9% sui 7 documenti del gruppo 2 (campione piccolo, ora solo esplorativo);
+   - 93,8% sui 39 documenti prodotti del gruppo 3, senza rilettura.
+
+   Restano soprattutto codici e descrizioni insolite, ruoli, email in forme strane.
+3. **La rilettura aiuta, se le segnalazioni vengono filtrate per tipo di dato:**
+   - sul gruppo 3 la combinazione principale (Rizzo + ds4) porta i dati protetti dal 93,8% al 97,1%;
+   - i dati indiretti protetti passano da 31 a 50 su 75;
+   - non aggiunge coperture sbagliate.
+
+   Sommare tutte le segnalazioni, invece, copre per errore tribunali e citazioni.
+4. **Combinazione scelta:**
 
    | Ruolo | Modello |
    |---|---|
    | Classificazione | Qwen 35B A3B, veloce |
-   | Rilettura | ds4, il più preciso e l'unico senza coperture sbagliate |
-   | Controllo rapido facoltativo | Rizzo |
+   | Rilettura | ds4: il più preciso e l'unico che non aggiunge coperture sbagliate; lento su questo Mac, da rimisurare sul Mac Studio |
+   | Controllo di nomi e codici | Rizzo, sul file originale |
+   | Riserva senza ds4 | Rizzo + Qwen (96,5%, ma più coperture sbagliate) |
 
-5. **La revisione dell'avvocato resta indispensabile.** Nessuna combinazione supera il 90% su atti nuovi.
+5. **La misura finale non supera tutte le soglie.** Il programma copre ancora per errore troppe cose da lasciare in chiaro (92,3% conservate contro il 98% richiesto). La causa trovata, le date con i punti, è corretta, ma va verificata su documenti nuovi.
+6. **Non è pronto per un uso reale senza revisione.** La revisione dell'avvocato resta indispensabile. Prima di pubblicare servono:
+   - un quarto gruppo di verifica;
+   - documenti reali;
+   - le correzioni proposte dal red team di Astra (`REDTEAM-astra.md`).
 
-## 9. Installazioni fatte (con consenso)
+## 11. Installazioni fatte (con consenso)
 
 | Cosa | Dove | Come toglierlo |
 |---|---|---|
@@ -189,8 +269,10 @@ Restano per scelta date, orari e città citate senza contesto: in un atto servon
 
 Rizzo **non fa parte della skill**: richiede librerie esterne e non funziona in LM Studio Bionic.
 
-## 10. Ancora da fare
+## 12. Ancora da fare
 
-- Gruppo Codex con più esemplari (5 per tipo = 40 documenti) per numeri più stabili.
+- Quarto gruppo di verifica, scritto da un autore che non conosce il programma, per misurare le correzioni nate dal gruppo 3.
+- Documenti reali (PDF convertiti con Docling) e prova con avvocati.
+- Correzioni proposte da Astra: scrittura del file solo dopo i controlli, immagini nei Word, rilettura a pezzi sovrapposti.
 - Scheda di revisione con le segnalazioni della rilettura da confermare.
 - Giro completo con ripristino dei nomi (livello E) e tentativo di reidentificazione (livello F).
