@@ -18,7 +18,7 @@ Ghostscript **non** serve: OCRmyPDF 17 funziona senza, con `--output-type pdf` (
 
 Controlla prima con `scripts/check_environment.py`. Se manca qualcosa, **fermati e scrivi all'utente**, senza gergo e prima di eseguire qualsiasi comando:
 
-1. **Cosa manca**: per esempio «l'ambiente dedicato (circa 210 MB) e Tesseract con l'italiano».
+1. **Cosa manca**: per esempio «l'ambiente dedicato (circa 210 MB) e Tesseract con l'italiano», più DocAligner se l'utente lo vuole (vedi sotto).
 2. **Perché serve**: «per raddrizzare, pulire e comprimere le pagine e per renderle ricercabili; i tuoi originali non vengono toccati».
 3. **Dove e con quale comando**: la cartella precisa e il comando esatto (esempi sotto).
 4. **Cosa non farai**: niente `sudo` eseguito di nascosto, niente `--break-system-packages`, nessuna modifica al Python di sistema, nessun documento inviato in rete. Si scaricano soltanto i componenti, dai registri ufficiali.
@@ -44,7 +44,7 @@ Cartella suggerita (`<DIR>`):
 - macOS e Linux: `~/ottimizza-scansioni-ambiente`
 - Windows: `$env:LOCALAPPDATA\ottimizza-scansioni-ambiente`
 
-Comandi (le virgolette semplici vanno lasciate):
+Nei comandi, `<DIR>` va sostituito con il **percorso completo già scritto per esteso**: per esempio `/Users/nome/ottimizza-scansioni-ambiente` o `C:\Users\nome\AppData\Local\ottimizza-scansioni-ambiente`. Dentro le virgolette semplici `~` e `$env:` non vengono espansi. Le virgolette semplici vanno lasciate.
 
 ```sh
 uv venv --python 3.12 '<DIR>'
@@ -56,7 +56,25 @@ Il Python da usare nei comandi della skill (`<PY>`) è:
 - macOS e Linux: `<DIR>/bin/python`
 - Windows: `<DIR>\Scripts\python.exe`
 
-**Annullare:** cancella la cartella `<DIR>`. Niente altro è stato modificato.
+**Annullare:** cancella la cartella `<DIR>`. Restano la cache dei pacchetti di uv ed eventualmente il Python scaricato da uv: si tolgono con `uv cache clean` e `uv python uninstall 3.12`.
+
+Il Python installato da uv include la finestra grafica usata da `scripts/angoli.py`. Alcuni Python di sistema (per esempio quello di Homebrew) non la includono.
+
+### Facoltativo: DocAligner, per trovare il foglio nelle foto difficili
+
+Senza DocAligner la skill funziona lo stesso. Il foglio viene però trovato solo quando i bordi sono netti, e negli altri casi l'utente indica gli angoli a mano con `scripts/angoli.py`. Nella prova su foto reali, DocAligner ha trovato il foglio in circa 2 foto su 3 in cui il metodo di base falliva.
+
+Prima di installarlo, nel messaggio di consenso spiega anche:
+- **Peso**: circa 450 MB in più nell'ambiente.
+- **Download al primo uso**: il modello (circa 83 MB, da Google Drive, scaricato dal pacchetto) e un carattere tipografico di circa 34 MB. Sono le uniche connessioni. **Le immagini non escono dal computer**: il modello lavora in locale.
+- **Licenza**: Apache-2.0 (DocsaidLab).
+- **Windows**: non ancora provato.
+
+```sh
+uv pip install --python '<DIR>' docaligner-docsaid
+```
+
+Per annullare: `uv pip uninstall --python '<DIR>' docaligner-docsaid` oppure cancella l'ambiente.
 
 ## 3. Installare Tesseract con l'italiano
 

@@ -36,6 +36,8 @@ INDISPENSABILI = [
 FACOLTATIVI = [
     ("ocrmypdf", "ocrmypdf", "aggiungere il testo ricercabile (OCR)"),
     ("pillow_heif", "pillow-heif", "leggere le foto HEIC dell'iPhone"),
+    ("docaligner", "docaligner-docsaid", "trovare il foglio nelle foto difficili (modello locale)"),
+    ("tkinter", "tkinter", "finestra per indicare a mano gli angoli del foglio"),
 ]
 
 

@@ -156,6 +156,24 @@ class PaginaGrezza:
     angoli_manuali: list | None = None   # indicati dall'avvocato con angoli.py
 
 
+def _in_rgb(img, Image, np):
+    """Converte in RGB senza cambiare ciò che si vede.
+
+    - Trasparenza: composta su carta bianca (un pixel trasparente non deve comparire).
+    - 16 bit: riportati a 8 bit dividendo per 257, invece di saturare a bianco."""
+    if img.mode in ("I;16", "I;16B", "I;16L", "I;16N", "I"):
+        a = np.asarray(img, dtype=np.float64)
+        massimo = 65535.0 if img.mode.startswith("I;16") or a.max() > 255 else 255.0
+        img = Image.fromarray(np.clip(a / massimo * 255.0 + 0.5, 0, 255).astype(np.uint8), "L")
+    if img.mode == "P":
+        img = img.convert("RGBA")
+    if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info:
+        img = img.convert("RGBA")
+        sfondo = Image.new("RGBA", img.size, (255, 255, 255, 255))
+        img = Image.alpha_composite(sfondo, img)
+    return img.convert("RGB")
+
+
 def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
     Image, ImageOps = m["PIL"].Image, __import__("PIL.ImageOps", fromlist=["ImageOps"])
     np, cv2 = m["numpy"], m["cv2"]
@@ -178,7 +196,7 @@ def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
             exif = im.getexif() if hasattr(im, "getexif") else {}
             # 271 = Make: le foto dei telefoni lo hanno, le scansioni di solito no
             origine = "foto" if exif and (271 in exif or 272 in exif) else "scansione"
-            rgb = np.array(fotogramma.convert("RGB"))
+            rgb = np.array(_in_rgb(fotogramma, Image, np))
             manuali = None
             if indice == 0:
                 from angoli import leggi_angoli  # noqa: PLC0415
@@ -709,6 +727,8 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         avvisi.append("risoluzione molto bassa: ingrandimento limitato a 3x, conviene rifare la foto")
         scala = 3.0
         dpi = int(round(dpi_origine * 3.0))
+        if profilo["modalita_fissa"] == "bn" and dpi < 200:
+            avvisi.append(f"risoluzione sotto i 200 dpi richiesti per gli atti della parte nel penale ({dpi} dpi)")
 
     # 4. Una sola ricampionatura: prospettiva + rotazione + scala composte
     lw, lh = larghezza * scala, altezza * scala
@@ -792,7 +812,7 @@ def trova_tesseract() -> str | None:
 
 def lingue_tesseract(eseguibile: str) -> set[str]:
     try:
-        uscita = subprocess.run([eseguibile, "--list-langs"], capture_output=True, text=True, timeout=30)
+        uscita = subprocess.run([eseguibile, "--list-langs"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     except (OSError, subprocess.SubprocessError):
         return set()
     righe = (uscita.stdout + uscita.stderr).splitlines()
@@ -829,7 +849,7 @@ def applica_ocr(ingresso: Path, uscita: Path, oversample: int | None) -> tuple[b
     ambiente = dict(os.environ)
     ambiente["PATH"] = str(Path(tesseract).parent) + os.pathsep + ambiente.get("PATH", "")
     try:
-        esito = subprocess.run(comando, capture_output=True, text=True, env=ambiente, timeout=3600)
+        esito = subprocess.run(comando, capture_output=True, text=True, encoding="utf-8", errors="replace", env=ambiente, timeout=3600)
     except (OSError, subprocess.SubprocessError) as e:
         log.error("ocrmypdf non avviato: %s", e)
         return False, "OCR non riuscito: PDF prodotto senza testo ricercabile"
@@ -901,7 +921,7 @@ def _versioni(m) -> dict:
     t = trova_tesseract()
     if t:
         try:
-            uscita = subprocess.run([t, "--version"], capture_output=True, text=True, timeout=30)
+            uscita = subprocess.run([t, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             v["tesseract"] = (uscita.stdout or uscita.stderr).splitlines()[0]
         except (OSError, subprocess.SubprocessError, IndexError):
             v["tesseract"] = "?"
@@ -918,8 +938,15 @@ def _mb(n: int) -> str:
 # Programma principale
 # ---------------------------------------------------------------------------
 
+class _Parser(argparse.ArgumentParser):
+    """argparse ristampa il valore sbagliato, che può essere un percorso: qui no."""
+
+    def error(self, message):  # noqa: D401
+        raise ErroreUtente("argomenti non validi: controlla le opzioni con --help", 2)
+
+
 def _analizza_argomenti(argv):
-    p = argparse.ArgumentParser(description="Ottimizza foto e scansioni di documenti, in locale.")
+    p = _Parser(description="Ottimizza foto e scansioni di documenti, in locale.")
     p.add_argument("ingressi", nargs="+", help="immagini, un PDF di scansione o una cartella")
     p.add_argument("--uscita", help="PDF da creare (predefinito: <primo file>.ottimizzato.pdf)")
     p.add_argument("--profilo", choices=sorted(PROFILI), default="deposito")
@@ -948,6 +975,8 @@ def esegui(argv=None) -> int:
     if any(uscita.resolve() == f.resolve() for f in file):
         raise ErroreUtente("il file d'uscita coincide con un originale", 4)
     rapporto_path = Path(args.rapporto) if args.rapporto else uscita.with_suffix(".rapporto.json")
+    if rapporto_path.resolve() == uscita.resolve():
+        raise ErroreUtente("il rapporto non può avere lo stesso nome del PDF d'uscita", 4)
     if os.path.lexists(rapporto_path):
         raise ErroreUtente("il file del rapporto esiste già: scegli un altro nome", 4)
 
@@ -971,9 +1000,15 @@ def esegui(argv=None) -> int:
 
     profilo = PROFILI[args.profilo]
     grezze = leggi_pagine(file, m)
+    fuori = sorted(n for n in forzate if not 1 <= n <= len(grezze))
+    if fuori:
+        raise ErroreUtente(f"--modalita-pagina indica pagine che non esistono (le pagine sono {len(grezze)})")
     elaborate: list[PaginaElaborata] = []
     for numero, g in enumerate(grezze, start=1):
         forzata = forzate.get(numero) or (None if args.modalita == "auto" else args.modalita)
+        if args.profilo == "atto-della-parte-penale" and forzata not in (None, "bn"):
+            raise ErroreUtente("il profilo atto-della-parte-penale è sempre in bianco e nero: "
+                               "togli --modalita o --modalita-pagina, oppure usa il profilo deposito")
         elaborate.append(elabora_pagina(g, profilo, m, forzata))
         print(f"pagina {numero}/{len(grezze)} elaborata", file=sys.stderr, flush=True)
 
@@ -1069,6 +1104,11 @@ def esegui(argv=None) -> int:
     return 0
 
 
+log.addHandler(logging.NullHandler())
+log.propagate = False
+logging.raiseExceptions = False
+
+
 def main(argv=None) -> int:
     try:
         if hasattr(sys.stdout, "reconfigure"):
@@ -1085,9 +1125,18 @@ def main(argv=None) -> int:
         print("Interrotto.")
         return 1
     except Exception as e:   # messaggio generico: i dettagli (senza contenuti) restano nel log locale
-        log.exception("errore interno")
+        try:
+            log.exception("errore interno")
+        except Exception:  # noqa: BLE001  il log non deve mai produrre traceback a video
+            pass
         print(f"Errore interno ({type(e).__name__}). I dettagli tecnici sono nel file .log accanto all'uscita.")
         return 1
+    finally:
+        # Ogni esecuzione chiude i propri file di log: chiamate ripetute non li accumulano.
+        for h in list(log.handlers):
+            if isinstance(h, logging.FileHandler):
+                log.removeHandler(h)
+                h.close()
 
 
 if __name__ == "__main__":

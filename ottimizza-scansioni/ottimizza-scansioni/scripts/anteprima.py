@@ -75,11 +75,11 @@ def crea_anteprima(ingressi: list[Path], pdf: Path) -> Path:
 def apri_nel_visualizzatore(percorso: Path) -> None:
     """Apre il file con il programma predefinito del sistema (Anteprima, Edge, ecc.)."""
     if sys.platform == "darwin":
-        subprocess.run(["open", str(percorso)], check=False)
+        subprocess.run(["open", str(percorso)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif os.name == "nt":
         os.startfile(str(percorso))  # type: ignore[attr-defined]
     else:
-        subprocess.run(["xdg-open", str(percorso)], check=False)
+        subprocess.run(["xdg-open", str(percorso)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def main(argv=None) -> int:
@@ -92,7 +92,13 @@ def main(argv=None) -> int:
     except ottimizza.ErroreUtente as e:
         print(f"Errore: {e}.")
         return e.codice
-    apri_nel_visualizzatore(foglio)
+    except Exception as e:  # noqa: BLE001  nessun percorso a video
+        print(f"Errore interno ({type(e).__name__}).")
+        return 1
+    try:
+        apri_nel_visualizzatore(foglio)
+    except OSError:
+        print("Anteprima creata, ma non è stato possibile aprirla: aprila dalla cartella del PDF.")
     print("Anteprima prima/dopo creata e aperta nel visualizzatore del computer.")
     return 0
 
