@@ -91,3 +91,26 @@ Lanczos resti con SSIM ≥ 0,98. Le altre soglie restano **invariate**.
 
 **Esecuzione 2**: su pagine nuove, con scarto dei semi **104729**, mai viste prima. Se un test
 fallisce, resta fallito e si dichiara.
+
+## Emendamento 2 — 13 dicembre 2026, dopo l'esecuzione 2 e prima dell'esecuzione 3
+
+**Esecuzione 2** (scarto 104729): 15 superati e 5 non superati su 20. Esiti integrali in
+`esiti/esecuzione-2/INDICE.md`. I test 5 e 17 ora passano.
+
+- **1, 4, 7**: token critici esatti sulla verità ma non nell'uscita, quasi tutti codici con
+  caratteri confondibili (O/0, l/1/I) e in un caso un importo.
+- **8**: CER dell'uscita 0,0067 contro 0,0058 dell'ingresso a 120 dpi: nessun miglioramento.
+- **18**: l'avviso sul testo piccolo non compariva. Era un errore di implementazione:
+  l'altezza dei caratteri era misurata dopo l'ingrandimento.
+
+**Verifica di un'ipotesi** sulle pagine di taratura (scarti 11 e 22, 10 pagine): «l'OCR
+legge peggio il bianco e nero del grigio». Esito: differenza minima (39 contro 42 token
+sbagliati; CER 0,0054 contro 0,0056). **Ipotesi non sostenuta**: nessuna modifica. I
+fallimenti 1, 4, 7 e 8 si considerano variabilità intrinseca dell'OCR sui codici
+confondibili e si dichiarano come rischio residuo.
+
+**Unica modifica**: l'altezza dei caratteri si misura nella foto d'origine; avviso sotto i 14 px.
+Soglie e test **invariati**.
+
+**Esecuzione 3**: scarto dei semi **1299709**, pagine mai viste. Dopo l'esecuzione 3 non si
+fanno altre modifiche per rincorrere i test: gli esiti si riportano così come sono.

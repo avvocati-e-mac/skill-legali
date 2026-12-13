@@ -525,7 +525,7 @@ class PaginaElaborata:
     altezza_px: int
     prospettiva: str        # "corretta" | "non trovata" | "non richiesta"
     inclinazione_gradi: float
-    altezza_caratteri_px: float | None
+    altezza_caratteri_px: float | None   # nella foto d'origine, in pixel
     avvisi: list[str] = field(default_factory=list)
 
 
@@ -637,8 +637,12 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         Image.fromarray(rgb).save(buffer, format="JPEG", quality=profilo["qualita_jpeg"]["colore"],
                                   dpi=(dpi, dpi), optimize=True, subsampling=0)
         formato = "jpeg"
+    altezza = altezza_caratteri(grigio, m)
+    # Dimensione dei caratteri nella foto d'origine, prima dell'ingrandimento: è quella
+    # che limita davvero la leggibilità e l'OCR.
+    altezza_origine = altezza / scala if altezza else None
     return PaginaElaborata(buffer.getvalue(), formato, modalita, dpi, rw, rh, stato_prospettiva,
-                           round(angolo, 2), altezza_caratteri(grigio, m), avvisi)
+                           round(angolo, 2), altezza_origine, avvisi)
 
 
 # ---------------------------------------------------------------------------
@@ -923,7 +927,7 @@ def esegui(argv=None) -> int:
         avvisi_pagina = list(e.avvisi)
         if ocr_fatto and caratteri[i - 1] < 20:
             avvisi_pagina.append("poco o nessun testo riconosciuto")
-        if e.altezza_caratteri_px and e.altezza_caratteri_px < 16 * e.dpi / 300:
+        if e.altezza_caratteri_px and e.altezza_caratteri_px < 14:
             avvisi_pagina.append("caratteri molto piccoli: il testo ricercabile può contenere errori")
         avvisi_pagina = [a for a in avvisi_pagina if a != "dimensione reale stimata come A4"]
         if avvisi_pagina:
