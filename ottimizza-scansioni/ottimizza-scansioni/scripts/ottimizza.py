@@ -314,6 +314,36 @@ def _raffina_angoli(punti, q, np, cv2):
 SOGLIA_CONTRASTO_BORDO = 20
 
 
+_RILEVATORE = None
+
+
+def trova_pagina_docaligner(bgr, m) -> dict | None:
+    """Angoli del foglio con il modello DocAligner (DocsaidLab, Apache-2.0), se installato.
+
+    Restituisce None se il pacchetto non c'è. Il modello lavora in locale; scarica i pesi
+    una sola volta. Il quadrilatero è accettato solo se plausibile."""
+    global _RILEVATORE
+    np, cv2 = m["numpy"], m["cv2"]
+    try:
+        if _RILEVATORE is None:
+            from docaligner import DocAligner  # noqa: PLC0415
+            _RILEVATORE = DocAligner(model_type="heatmap", model_cfg="fastvit_sa24")
+    except Exception:  # noqa: BLE001
+        return None
+    h, w = bgr.shape[:2]
+    q = _RILEVATORE(bgr)
+    if q is None or len(q) != 4:
+        return {"trovata": False, "angoli": None, "area": None, "metodo": "docaligner"}
+    q = _ordina_angoli(np.array(q, dtype=np.float32).reshape(4, 1, 2), np)
+    area = cv2.contourArea(q) / float(h * w)
+    angoli = _angoli_interni(q, np)
+    valido = 0.03 <= area <= 0.98 and all(45 <= a <= 135 for a in angoli) \
+        and cv2.isContourConvex(q.reshape(-1, 1, 2).astype(np.float32))
+    if not valido:
+        return {"trovata": False, "angoli": None, "area": None, "metodo": "docaligner"}
+    return {"trovata": True, "angoli": q, "area": area, "metodo": "docaligner"}
+
+
 def trova_pagina(bgr, m) -> dict:
     """Cerca il quadrilatero del foglio. Restituisce angoli e una valutazione di fiducia.
 
@@ -600,7 +630,7 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     M = np.eye(3, dtype=np.float64)
     larghezza, altezza = float(w), float(h)
     if pagina.origine == "foto" or pagina.dpi_dichiarati is None:
-        trovata = trova_pagina(bgr, m)
+        trovata = trova_pagina_docaligner(bgr, m) or trova_pagina(bgr, m)
         if trovata["trovata"]:
             q = trovata["angoli"]
             larghezza = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3]))
