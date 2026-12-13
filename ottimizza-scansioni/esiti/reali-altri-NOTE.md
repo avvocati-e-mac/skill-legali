@@ -22,3 +22,14 @@ Risultati:
 - OSR Test002: la rotazione sbagliata non avviene più. Test001 è ancora ruotato, ma lì la rotazione è corretta: il testo era davvero inclinato.
 - **Resta aperto**: la scrittura a mano nella zona d'ombra più scura di Test004 è ancora sbiadita.
 - Test sintetici: 29/31; falliscono il 17, già fallito nell'esecuzione 3, e l'archivio prima della rigenerazione.
+
+## Tentativo non adottato: contrasto nelle ombre profonde (13/12/2026)
+
+Il tentativo: guadagno di contrasto pari a √(sfondo di riferimento / sfondo locale), limitato a 2×.
+- **Effetto positivo**: in OSR Test004 la scrittura a mano nell'ombra diventa leggibile.
+- **Effetti negativi**: macchie grigie ai bordi dell'ombra.
+  - DocUNet: R1 da 82,8% a 78,1%; R3 da 90,4% a 88,5%.
+  - Jung: peggiorate da 2 a 3.
+  - Test sintetico 7: fallisce.
+
+Esito: annullato. Il caso resta un limite dichiarato. Per la scrittura in un'ombra profonda conviene il profilo `fedele`, che non corregge la luce.
