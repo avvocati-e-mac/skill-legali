@@ -314,6 +314,35 @@ def _raffina_angoli(punti, q, np, cv2):
 SOGLIA_CONTRASTO_BORDO = 20
 
 
+def contrasto_bordi(grigio, q, np) -> int:
+    """Quanti lati separano carta chiara da uno sfondo diverso.
+
+    Per ogni lato confronta la mediana di una fascia appena dentro e di una appena
+    fuori. Il bordo di un blocco di testo ha carta bianca da entrambe le parti."""
+    ph, pw = grigio.shape
+    lati = 0
+    centro = q.mean(axis=0)
+    spess = max(3, int(0.015 * max(ph, pw)))
+    for i in range(4):
+        a, b = q[i], q[(i + 1) % 4]
+        t = np.linspace(0.15, 0.85, 40)[:, None]
+        punti = a + t * (b - a)
+        norm = np.array([-(b - a)[1], (b - a)[0]], dtype=np.float32)
+        norm /= (np.linalg.norm(norm) + 1e-9)
+        if np.dot(centro - (a + b) / 2, norm) < 0:
+            norm = -norm              # norm punta verso l'interno
+        dentro, fuori = [], []
+        for k in range(2, 2 + spess):
+            for lista, segno in ((dentro, 1), (fuori, -1)):
+                pp = np.round(punti + segno * k * norm).astype(int)
+                ok = (pp[:, 0] >= 0) & (pp[:, 0] < pw) & (pp[:, 1] >= 0) & (pp[:, 1] < ph)
+                lista.extend(grigio[pp[ok, 1], pp[ok, 0]].tolist())
+        if len(dentro) > 20 and len(fuori) > 20:
+            if abs(float(np.median(dentro)) - float(np.median(fuori))) >= SOGLIA_CONTRASTO_BORDO:
+                lati += 1
+    return lati
+
+
 _RILEVATORE = None
 
 
@@ -339,6 +368,13 @@ def trova_pagina_docaligner(bgr, m) -> dict | None:
     angoli = _angoli_interni(q, np)
     valido = 0.03 <= area <= 0.98 and all(45 <= a <= 135 for a in angoli) \
         and cv2.isContourConvex(q.reshape(-1, 1, 2).astype(np.float32))
+    if valido:
+        # Anche qui almeno 2 lati devono separare la carta dallo sfondo: se il foglio
+        # riempie la foto il modello può proporre un riquadro interno al testo.
+        sc = 1000.0 / max(h, w)
+        g = cv2.GaussianBlur(cv2.cvtColor(cv2.resize(bgr, (max(1, int(w * sc)), max(1, int(h * sc))),
+                                                     interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY), (5, 5), 0)
+        valido = contrasto_bordi(g, q * sc, np) >= 2
     if not valido:
         return {"trovata": False, "angoli": None, "area": None, "metodo": "docaligner"}
     return {"trovata": True, "angoli": q, "area": area, "metodo": "docaligner"}
@@ -367,33 +403,6 @@ def trova_pagina(bgr, m) -> dict:
         bordi = cv2.Canny(grigio, basso, alto)
         maschere.append(cv2.morphologyEx(bordi, cv2.MORPH_CLOSE, nucleo, iterations=2))
 
-    def contrasto_bordi(q) -> int:
-        """Quanti lati separano carta chiara da uno sfondo diverso.
-
-        Per ogni lato confronta la mediana di una fascia appena dentro e di una appena
-        fuori. Il bordo di un blocco di testo ha carta bianca da entrambe le parti."""
-        lati = 0
-        centro = q.mean(axis=0)
-        spess = max(3, int(0.015 * max(ph, pw)))
-        for i in range(4):
-            a, b = q[i], q[(i + 1) % 4]
-            t = np.linspace(0.15, 0.85, 40)[:, None]
-            punti = a + t * (b - a)
-            norm = np.array([-(b - a)[1], (b - a)[0]], dtype=np.float32)
-            norm /= (np.linalg.norm(norm) + 1e-9)
-            if np.dot(centro - (a + b) / 2, norm) < 0:
-                norm = -norm              # norm punta verso l'interno
-            dentro, fuori = [], []
-            for k in range(2, 2 + spess):
-                for lista, segno in ((dentro, 1), (fuori, -1)):
-                    pp = np.round(punti + segno * k * norm).astype(int)
-                    ok = (pp[:, 0] >= 0) & (pp[:, 0] < pw) & (pp[:, 1] >= 0) & (pp[:, 1] < ph)
-                    lista.extend(grigio[pp[ok, 1], pp[ok, 0]].tolist())
-            if len(dentro) > 20 and len(fuori) > 20:
-                if abs(float(np.median(dentro)) - float(np.median(fuori))) >= SOGLIA_CONTRASTO_BORDO:
-                    lati += 1
-        return lati
-
     migliore = None
     scartati = 0
     for maschera in maschere:
@@ -414,7 +423,7 @@ def trova_pagina(bgr, m) -> dict:
             sul_bordo = any(x < margine or y < margine or x > pw - 1 - margine or y > ph - 1 - margine
                             for x, y in q)
             valido = (0.20 <= area <= 0.97 and all(60 <= a <= 120 for a in angoli) and not sul_bordo)
-            if valido and contrasto_bordi(q) < 3:
+            if valido and contrasto_bordi(grigio, q, np) < 3:
                 valido = False
                 scartati += 1
             if valido and (migliore is None or area > migliore["area"]):
@@ -422,6 +431,23 @@ def trova_pagina(bgr, m) -> dict:
     if migliore is None:
         return {"trovata": False, "angoli": None, "area": None, "scartati_senza_bordo": scartati}
     return {"trovata": True, "angoli": migliore["angoli"], "area": migliore["area"]}
+
+
+def _righe_parallele(inchiostro, candidati, np, cv2, tolleranza: float = 1.0) -> bool:
+    stime = []
+    ph, pw = inchiostro.shape
+    for parte in (inchiostro[:, : pw // 2], inchiostro[:, pw // 2:]):
+        if parte.mean() < 0.5:
+            return True
+        h2, w2 = parte.shape
+        centro = (w2 / 2, h2 / 2)
+
+        def punteggio(angolo):
+            rot = cv2.getRotationMatrix2D(centro, angolo, 1.0)
+            r = cv2.warpAffine(parte, rot, (w2, h2), flags=cv2.INTER_NEAREST, borderValue=0)
+            return float(np.var(r.sum(axis=1).astype(np.float64)))
+        stime.append(float(candidati[int(np.argmax([punteggio(a) for a in candidati]))]))
+    return abs(stime[0] - stime[1]) <= tolleranza
 
 
 def stima_inclinazione(grigio, m) -> float:
@@ -445,6 +471,10 @@ def stima_inclinazione(grigio, m) -> float:
     candidati = np.arange(-10.0, 10.01, 0.5)
     punteggi = [punteggio(a) for a in candidati]
     migliore = float(candidati[int(np.argmax(punteggi))])
+    # Con il testo fotografato di sbieco le righe non sono parallele: la metà sinistra e
+    # quella destra danno angoli diversi e una rotazione peggiorerebbe la pagina.
+    if not _righe_parallele(inchiostro, candidati, np, cv2):
+        return 0.0
     fini = np.arange(migliore - 0.5, migliore + 0.501, 0.05)
     punteggi = [punteggio(a) for a in fini]
     return float(fini[int(np.argmax(punteggi))])
@@ -503,7 +533,12 @@ def correggi_luce(bgr, m):
     # Punto di bianco «a ginocchio»: sotto 200 i toni restano invariati (inchiostri,
     # timbri, matita); fra 200 e 235 vengono stirati fino al bianco della carta.
     ginocchio, bianco = 200.0, 235.0
-    Ln = np.where(Ln < ginocchio, Ln, ginocchio + (Ln - ginocchio) * (255.0 - ginocchio) / (bianco - ginocchio))
+    stirata = ginocchio + (Ln - ginocchio) * (255.0 - ginocchio) / (bianco - ginocchio)
+    # I segni colorati (scrittura a penna, carta intestata gialla, intestazioni) non
+    # vengono stirati verso il bianco: conservano la luminosità corretta dalla divisione.
+    colorati, _ = maschera_colore(lab, np, cv2)
+    colorati = cv2.dilate(colorati, np.ones((3, 3), np.uint8)) > 0
+    Ln = np.where((Ln < ginocchio) | colorati, Ln, stirata)
     Ln = np.clip(Ln, 0, 255).astype(np.uint8)
     a0, b0 = _tinta_carta(lab, np)
     a = np.clip(lab[..., 1].astype(np.float32) - (a0 - 128.0), 0, 255).astype(np.uint8)
@@ -630,7 +665,10 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     M = np.eye(3, dtype=np.float64)
     larghezza, altezza = float(w), float(h)
     if pagina.origine == "foto" or pagina.dpi_dichiarati is None:
-        trovata = trova_pagina_docaligner(bgr, m) or trova_pagina(bgr, m)
+        # Prima il metodo geometrico, preciso quando i bordi sono netti; poi il modello.
+        trovata = trova_pagina(bgr, m)
+        if not trovata["trovata"]:
+            trovata = trova_pagina_docaligner(bgr, m) or trovata
         if trovata["trovata"]:
             q = trovata["angoli"]
             larghezza = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3]))
@@ -950,6 +988,9 @@ def esegui(argv=None) -> int:
     avvisi_generali: list[str] = []
     if avviso_ocr:
         avvisi_generali.append(avviso_ocr)
+    if peso_uscita > peso_ingresso:
+        avvisi_generali.append("il PDF pesa più delle foto d'origine (foto piccole o già molto compresse): "
+                               "se il peso conta, prova il profilo con meno dpi o la modalità bianco e nero")
     if limite and peso_uscita > limite * MB:
         parti = suddividi(uscita, int(limite * MB), m)
         avvisi_generali.append(f"il PDF supera il limite di {limite:g} MB: diviso in {len(parti)} parti")
