@@ -1,0 +1,996 @@
+#!/usr/bin/env python3
+"""Ottimizza foto e scansioni di documenti per l'OCR e il deposito telematico.
+
+Tutto avviene sul computer: nessuna connessione di rete. L'originale non viene
+mai modificato. Lo standard output contiene solo numeri e avvisi, mai il testo
+dei documenti né i nomi dei file.
+
+Uso tipico:
+    python ottimizza.py foto1.jpg foto2.jpg --uscita documento.ottimizzato.pdf
+    python ottimizza.py cartella_foto/ --rito civile
+    python ottimizza.py scansione.pdf --profilo fedele
+
+Codici d'uscita: 0 riuscito; 2 ingresso non valido; 3 PDF rifiutato (firmato o
+nativo); 4 file d'uscita già esistente; 5 componenti mancanti; 1 errore interno.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import logging
+import math
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+VERSIONE = "1.0.0"
+
+ESTENSIONI_IMMAGINE = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp", ".heic", ".heif"}
+MM_PER_POLLICE = 25.4
+LATO_CORTO_A4_MM = 210.0
+LATO_LUNGO_A4_MM = 297.0
+
+# Profili di elaborazione. I valori sono spiegati in references/profili-e-parametri.md.
+PROFILI = {
+    "deposito": {
+        "dpi": {"bn": 300, "grigio": 200, "colore": 200},
+        "qualita_jpeg": {"grigio": 80, "colore": 80},
+        "correggi_luce": True,
+        "modalita_fissa": None,
+    },
+    "fedele": {
+        "dpi": {"bn": 300, "grigio": 300, "colore": 300},
+        "qualita_jpeg": {"grigio": 90, "colore": 90},
+        "correggi_luce": False,
+        "modalita_fissa": "colore",
+    },
+    "atto-della-parte-penale": {
+        "dpi": {"bn": 200, "grigio": 200, "colore": 200},
+        "qualita_jpeg": {"grigio": 80, "colore": 80},
+        "correggi_luce": True,
+        "modalita_fissa": "bn",
+    },
+}
+
+# Limiti di deposito in megabyte decimali (prudenziali). Fonti e date in
+# references/limiti-deposito.md. per_file=None: nessun limite per singolo file.
+RITI = {
+    "nessuno": {"per_file": None, "totale": None, "nota": ""},
+    "civile": {"per_file": 60, "totale": 60,
+               "nota": "il limite di 60 MB vale per l'intero deposito (atto, allegati e attestazioni)"},
+    "penale": {"per_file": 60, "totale": 600, "nota": "60 MB per file, 600 MB per deposito"},
+    "amministrativo": {"per_file": 300, "totale": 300, "nota": "Formweb: 300 MB per file e per deposito, massimo 50 file"},
+    "amministrativo-pec": {"per_file": 10, "totale": 30, "nota": "PEC: valori prudenziali 10 MB per file e 30 MB per messaggio"},
+    "tributario": {"per_file": 50, "totale": 100, "nota": "50 MB per file, 100 MB per invio, massimo 50 file"},
+}
+
+MB = 1_000_000
+
+log = logging.getLogger("ottimizza")
+
+
+class ErroreUtente(Exception):
+    """Errore spiegabile all'utente, con codice d'uscita."""
+
+    def __init__(self, messaggio: str, codice: int = 2):
+        super().__init__(messaggio)
+        self.codice = codice
+
+
+# ---------------------------------------------------------------------------
+# Dipendenze (importate solo quando servono, per dare un messaggio chiaro)
+# ---------------------------------------------------------------------------
+
+def _importa_dipendenze():
+    mancanti = []
+    moduli = {}
+    for nome, pacchetto in (("cv2", "opencv-python-headless"), ("numpy", "numpy"),
+                            ("PIL", "Pillow"), ("img2pdf", "img2pdf"),
+                            ("pikepdf", "pikepdf"), ("pypdfium2", "pypdfium2")):
+        try:
+            moduli[nome] = __import__(nome)
+        except ImportError:
+            mancanti.append(pacchetto)
+    if mancanti:
+        raise ErroreUtente(
+            "mancano componenti Python: " + ", ".join(mancanti)
+            + ". Esegui check_environment.py e segui references/installazione.md", 5)
+    return moduli
+
+
+# ---------------------------------------------------------------------------
+# Lettura degli ingressi
+# ---------------------------------------------------------------------------
+
+def _ordine_naturale(p: Path):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", p.name)]
+
+
+def raccogli_ingressi(percorsi: list[str]) -> list[Path]:
+    """Espande le cartelle (ordine naturale dei nomi) e controlla le estensioni."""
+    file: list[Path] = []
+    for testo in percorsi:
+        p = Path(testo)
+        if p.is_dir():
+            trovati = sorted((q for q in p.iterdir()
+                              if q.is_file() and q.suffix.lower() in ESTENSIONI_IMMAGINE | {".pdf"}
+                              and ".ottimizzato" not in q.name),
+                             key=_ordine_naturale)
+            if not trovati:
+                raise ErroreUtente("la cartella indicata non contiene immagini o PDF")
+            file.extend(trovati)
+        elif p.is_file():
+            if p.suffix.lower() not in ESTENSIONI_IMMAGINE | {".pdf"}:
+                raise ErroreUtente(f"formato non supportato ({p.suffix or 'senza estensione'})")
+            file.append(p)
+        else:
+            raise ErroreUtente("un percorso indicato non esiste")
+    if not file:
+        raise ErroreUtente("nessun file da elaborare")
+    return file
+
+
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for blocco in iter(lambda: f.read(1 << 20), b""):
+            h.update(blocco)
+    return h.hexdigest()
+
+
+@dataclass
+class PaginaGrezza:
+    bgr: object            # numpy array BGR uint8
+    dpi_dichiarati: float | None
+    origine: str           # "foto" | "scansione" | "pdf"
+    numero_file: int
+
+
+def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
+    Image, ImageOps = m["PIL"].Image, __import__("PIL.ImageOps", fromlist=["ImageOps"])
+    np, cv2 = m["numpy"], m["cv2"]
+    if p.suffix.lower() in {".heic", ".heif"}:
+        try:
+            import pillow_heif  # type: ignore
+            pillow_heif.register_heif_opener()
+        except ImportError:
+            raise ErroreUtente(
+                "le foto HEIC dell'iPhone non sono leggibili senza un componente aggiuntivo: "
+                "esportale in JPG (su Mac: sips -s format jpeg) o imposta la fotocamera su "
+                "'Più compatibile'")
+    pagine = []
+    with Image.open(p) as im:
+        indice = 0
+        while True:
+            fotogramma = ImageOps.exif_transpose(im.copy())
+            dpi = fotogramma.info.get("dpi") or im.info.get("dpi")
+            dpi_val = float(dpi[0]) if dpi and dpi[0] and dpi[0] > 1 else None
+            exif = im.getexif() if hasattr(im, "getexif") else {}
+            # 271 = Make: le foto dei telefoni lo hanno, le scansioni di solito no
+            origine = "foto" if exif and (271 in exif or 272 in exif) else "scansione"
+            rgb = np.array(fotogramma.convert("RGB"))
+            pagine.append(PaginaGrezza(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), dpi_val, origine, n))
+            indice += 1
+            try:
+                im.seek(indice)
+            except EOFError:
+                break
+    return pagine
+
+
+def controlla_pdf(p: Path, m) -> None:
+    """Rifiuta PDF firmati e PDF nativi (testo vero, non scansione)."""
+    pikepdf, pdfium = m["pikepdf"], m["pypdfium2"]
+    try:
+        with pikepdf.open(p) as pdf:
+            radice = pdf.Root
+            acro = radice.get("/AcroForm")
+            if acro is not None and int(acro.get("/SigFlags", 0)) & 1:
+                raise ErroreUtente("il PDF contiene una firma digitale: rielaborarlo la "
+                                   "invaliderebbe. Elabora le foto o la scansione originale", 3)
+            if "/Perms" in radice:
+                raise ErroreUtente("il PDF contiene una firma o permessi protetti: non lo rielaboro", 3)
+            for pagina in pdf.pages:
+                for annot in pagina.get("/Annots", []) or []:
+                    if annot.get("/FT") == "/Sig" and annot.get("/V") is not None:
+                        raise ErroreUtente("il PDF contiene una firma digitale: non lo rielaboro", 3)
+    except pikepdf.PasswordError:
+        raise ErroreUtente("il PDF è protetto da password", 2)
+    doc = pdfium.PdfDocument(str(p))
+    try:
+        for i in range(len(doc)):
+            pagina = doc[i]
+            testo = pagina.get_textpage().get_text_range()
+            caratteri = len(re.sub(r"\s", "", testo))
+            ha_immagine_grande = False
+            larghezza, altezza = pagina.get_size()
+            for obj in pagina.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE]):
+                l, b, r, t = obj.get_pos()
+                if (r - l) * (t - b) >= 0.6 * larghezza * altezza:
+                    ha_immagine_grande = True
+                    break
+            if caratteri > 200 and not ha_immagine_grande:
+                raise ErroreUtente(
+                    "il PDF sembra nativo (testo vero, non una scansione): non va trasformato "
+                    "in immagine. Allegalo così com'è", 3)
+    finally:
+        doc.close()
+
+
+def _leggi_pdf(p: Path, n: int, m) -> list[PaginaGrezza]:
+    controlla_pdf(p, m)
+    pdfium, np, cv2 = m["pypdfium2"], m["numpy"], m["cv2"]
+    doc = pdfium.PdfDocument(str(p))
+    pagine = []
+    try:
+        for i in range(len(doc)):
+            immagine = doc[i].render(scale=300 / 72).to_pil().convert("RGB")
+            pagine.append(PaginaGrezza(cv2.cvtColor(np.array(immagine), cv2.COLOR_RGB2BGR), 300.0, "pdf", n))
+    finally:
+        doc.close()
+    return pagine
+
+
+def leggi_pagine(file: list[Path], m) -> list[PaginaGrezza]:
+    pagine: list[PaginaGrezza] = []
+    for n, p in enumerate(file, start=1):
+        if p.suffix.lower() == ".pdf":
+            pagine.extend(_leggi_pdf(p, n, m))
+        else:
+            pagine.extend(_leggi_immagine(p, n, m))
+    return pagine
+
+
+# ---------------------------------------------------------------------------
+# Geometria: pagina, prospettiva, raddrizzamento
+# ---------------------------------------------------------------------------
+
+def _ordina_angoli(pts, np):
+    """Ordina 4 punti come alto-sinistra, alto-destra, basso-destra, basso-sinistra."""
+    pts = np.asarray(pts, dtype=np.float32).reshape(4, 2)
+    s = pts.sum(axis=1)
+    d = np.diff(pts, axis=1).ravel()
+    return np.array([pts[np.argmin(s)], pts[np.argmin(d)], pts[np.argmax(s)], pts[np.argmax(d)]],
+                    dtype=np.float32)
+
+
+def _angoli_interni(q, np):
+    angoli = []
+    for i in range(4):
+        a, b, c = q[i - 1], q[i], q[(i + 1) % 4]
+        v1, v2 = a - b, c - b
+        coseno = float(np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2) + 1e-9))
+        angoli.append(math.degrees(math.acos(max(-1.0, min(1.0, coseno)))))
+    return angoli
+
+
+def _raffina_angoli(punti, q, np, cv2):
+    """Ricalcola gli angoli come intersezioni di rette adattate ai punti di ciascun lato.
+
+    I vertici di approxPolyDP possono «tagliare» un angolo; le rette sui lati sono più stabili.
+    """
+    punti = punti.reshape(-1, 2).astype(np.float32)
+    rette = []
+    for i in range(4):
+        a, b = q[i], q[(i + 1) % 4]
+        ab = b - a
+        lung = float(np.linalg.norm(ab)) + 1e-9
+        t = ((punti - a) @ ab) / (lung * lung)
+        rel = punti - a
+        dist = np.abs(ab[0] * rel[:, 1] - ab[1] * rel[:, 0]) / lung
+        # Solo la parte centrale del lato, lontano dagli angoli, e vicino alla retta
+        scelti = punti[(t > 0.1) & (t < 0.9) & (dist < 0.03 * lung)]
+        if len(scelti) < 5:
+            return q
+        vx, vy, x0, y0 = cv2.fitLine(scelti, cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+        rette.append((np.array([x0, y0]), np.array([vx, vy])))
+    nuovi = []
+    for i in range(4):
+        (p1, d1), (p2, d2) = rette[i - 1], rette[i]
+        A = np.array([d1, -d2]).T
+        if abs(np.linalg.det(A)) < 1e-6:
+            return q
+        s = np.linalg.solve(A, p2 - p1)
+        nuovi.append(p1 + s[0] * d1)
+    nuovi = np.array(nuovi, dtype=np.float32)
+    # Prudenza: se il raffinamento sposta troppo un angolo, si tengono i vertici originali
+    if np.max(np.linalg.norm(nuovi - q, axis=1)) > 0.15 * max(np.ptp(q[:, 0]), np.ptp(q[:, 1])):
+        return q
+    return nuovi
+
+
+def trova_pagina(bgr, m) -> dict:
+    """Cerca il quadrilatero del foglio. Restituisce angoli e una valutazione di fiducia.
+
+    Accetta il quadrilatero solo se è convesso, con angoli fra 60° e 120°, area fra
+    il 20% e il 97% dell'immagine e nessun vertice sul bordo dell'inquadratura
+    (un vertice sul bordo indica un foglio tagliato o che riempie la foto).
+    """
+    np, cv2 = m["numpy"], m["cv2"]
+    h, w = bgr.shape[:2]
+    scala = 1000.0 / max(h, w)
+    piccola = cv2.resize(bgr, (max(1, int(w * scala)), max(1, int(h * scala))), interpolation=cv2.INTER_AREA)
+    grigio = cv2.GaussianBlur(cv2.cvtColor(piccola, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+    ph, pw = grigio.shape
+    area_tot = float(ph * pw)
+    nucleo = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+
+    maschere = []
+    _, otsu = cv2.threshold(grigio, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    maschere.append(cv2.morphologyEx(otsu, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (25, 25))))
+    for basso, alto in ((50, 150), (20, 80)):
+        bordi = cv2.Canny(grigio, basso, alto)
+        maschere.append(cv2.morphologyEx(bordi, cv2.MORPH_CLOSE, nucleo, iterations=2))
+
+    migliore = None
+    for maschera in maschere:
+        contorni, _ = cv2.findContours(maschera, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in sorted(contorni, key=cv2.contourArea, reverse=True)[:5]:
+            involucro = cv2.convexHull(c)
+            perimetro = cv2.arcLength(involucro, True)
+            for eps in (0.02, 0.03, 0.05):
+                approx = cv2.approxPolyDP(involucro, eps * perimetro, True)
+                if len(approx) == 4:
+                    break
+            if len(approx) != 4 or not cv2.isContourConvex(approx):
+                continue
+            q = _raffina_angoli(c, _ordina_angoli(approx, np), np, cv2)
+            area = cv2.contourArea(q) / area_tot
+            angoli = _angoli_interni(q, np)
+            margine = 0.01 * max(ph, pw)
+            sul_bordo = any(x < margine or y < margine or x > pw - 1 - margine or y > ph - 1 - margine
+                            for x, y in q)
+            valido = (0.20 <= area <= 0.97 and all(60 <= a <= 120 for a in angoli) and not sul_bordo)
+            if valido and (migliore is None or area > migliore["area"]):
+                migliore = {"angoli": q / scala, "area": area}
+    if migliore is None:
+        return {"trovata": False, "angoli": None, "area": None}
+    return {"trovata": True, "angoli": migliore["angoli"], "area": migliore["area"]}
+
+
+def stima_inclinazione(grigio, m) -> float:
+    """Stima l'inclinazione delle righe di testo (gradi, positivo = antiorario)."""
+    np, cv2 = m["numpy"], m["cv2"]
+    h, w = grigio.shape
+    scala = 1000.0 / max(h, w)
+    piccola = cv2.resize(grigio, (max(1, int(w * scala)), max(1, int(h * scala))), interpolation=cv2.INTER_AREA)
+    inchiostro = cv2.adaptiveThreshold(piccola, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 15)
+    if inchiostro.mean() < 0.5:   # pagina quasi vuota
+        return 0.0
+    ph, pw = inchiostro.shape
+    centro = (pw / 2, ph / 2)
+
+    def punteggio(angolo: float) -> float:
+        rot = cv2.getRotationMatrix2D(centro, angolo, 1.0)
+        ruotata = cv2.warpAffine(inchiostro, rot, (pw, ph), flags=cv2.INTER_NEAREST, borderValue=0)
+        profilo = ruotata.sum(axis=1).astype(np.float64)
+        return float(np.var(profilo))
+
+    candidati = np.arange(-10.0, 10.01, 0.5)
+    punteggi = [punteggio(a) for a in candidati]
+    migliore = float(candidati[int(np.argmax(punteggi))])
+    fini = np.arange(migliore - 0.5, migliore + 0.501, 0.05)
+    punteggi = [punteggio(a) for a in fini]
+    return float(fini[int(np.argmax(punteggi))])
+
+
+# ---------------------------------------------------------------------------
+# Luce, colore, binarizzazione
+# ---------------------------------------------------------------------------
+
+def _tinta_carta(lab, np):
+    """Mediana di a e b sul 30% dei pixel più chiari: la tinta della carta."""
+    L = lab[..., 0]
+    soglia = np.percentile(L, 70)
+    chiari = lab[L >= soglia]
+    return float(np.median(chiari[:, 1])), float(np.median(chiari[:, 2]))
+
+
+def maschera_colore(lab, np, cv2, soglia_croma: float = 15.0):
+    """Pixel colorati (croma CIELAB oltre soglia), al netto della tinta della carta."""
+    a0, b0 = _tinta_carta(lab, np)
+    a = lab[..., 1].astype(np.float32) - a0
+    b = lab[..., 2].astype(np.float32) - b0
+    croma = np.sqrt(a * a + b * b)
+    L = lab[..., 0].astype(np.float32)
+    valida = (L > 0.15 * 255)  # sul nero quasi puro il croma è rumore
+    maschera = ((croma > soglia_croma) & valida).astype(np.uint8) * 255
+    maschera = cv2.morphologyEx(maschera, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    return maschera, croma
+
+
+def correggi_luce(bgr, m):
+    """Toglie ombre e luce irregolare dividendo per lo sfondo stimato (solo canale L).
+
+    I pixel colorati vengono esclusi dalla stima dello sfondo (inpainting), così un
+    timbro o un evidenziatore non alterano la stima. Corregge anche la tinta della
+    carta (bilanciamento del bianco) senza toccare il croma relativo dei segni.
+    """
+    np, cv2 = m["numpy"], m["cv2"]
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    L = lab[..., 0]
+    h, w = L.shape
+    fattore = 4
+    piccola = cv2.resize(L, (max(1, w // fattore), max(1, h // fattore)), interpolation=cv2.INTER_AREA)
+    lab_p = cv2.resize(lab, (piccola.shape[1], piccola.shape[0]), interpolation=cv2.INTER_AREA)
+    mask_col, _ = maschera_colore(lab_p, np, cv2)
+    mask_col = cv2.dilate(mask_col, np.ones((5, 5), np.uint8))
+    if mask_col.any():
+        piccola = cv2.inpaint(piccola, mask_col, 5, cv2.INPAINT_TELEA)
+    # La chiusura (massimo poi minimo) toglie il testo scuro e lascia lo sfondo.
+    k = max(15, (min(piccola.shape) // 40) | 1)
+    sfondo = cv2.morphologyEx(piccola, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    sfondo = cv2.medianBlur(sfondo, 7)
+    sfondo = cv2.GaussianBlur(sfondo, (0, 0), 1)
+    sfondo = cv2.resize(sfondo, (w, h), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    # Punto di bianco al 92%: la carta torna bianca, i tratti deboli restano
+    Ln = np.clip(L.astype(np.float32) / np.maximum(sfondo, 1.0) * 255.0 / 0.92, 0, 255).astype(np.uint8)
+    a0, b0 = _tinta_carta(lab, np)
+    a = np.clip(lab[..., 1].astype(np.float32) - (a0 - 128.0), 0, 255).astype(np.uint8)
+    b = np.clip(lab[..., 2].astype(np.float32) - (b0 - 128.0), 0, 255).astype(np.uint8)
+    return cv2.cvtColor(cv2.merge([Ln, a, b]), cv2.COLOR_LAB2BGR)
+
+
+SOGLIE_CLASSIFICA = {
+    "quota_colore": 0.002,     # quota di pixel colorati oltre la quale la pagina è a colori
+    "quota_timbro": 0.0002,    # quota minima per considerare un picco di croma (timbri piccoli)
+    "picco_croma": 28.0,
+    "grigio_basso": 110,       # fascia dei grigi intermedi, su L 0-255
+    "grigio_alto": 230,
+    "quota_grigi": 0.0001,     # quota di tratti grigi isolati oltre la quale la pagina è in grigio
+}
+
+
+def misure_pagina(bgr, m) -> dict:
+    """Misure usate dalla classificazione (anche per i test e la taratura)."""
+    np, cv2 = m["numpy"], m["cv2"]
+    s = SOGLIE_CLASSIFICA
+    h, w = bgr.shape[:2]
+    scala = 1240.0 / max(1, min(h, w))
+    if scala < 1:
+        bgr = cv2.resize(bgr, (int(w * scala), int(h * scala)), interpolation=cv2.INTER_AREA)
+    # Esclude una cornice del 4%: ai bordi restano spesso lembi dello sfondo (tavolo, dita).
+    hh, ww = bgr.shape[:2]
+    my, mx = int(hh * 0.04), int(ww * 0.04)
+    bgr = bgr[my:hh - my, mx:ww - mx]
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    maschera, croma = maschera_colore(lab, np, cv2)
+    quota = float((maschera > 0).mean())
+    picco = float(np.percentile(croma[maschera > 0], 99)) if maschera.any() else 0.0
+    L = lab[..., 0]
+    scuri = (L < s["grigio_basso"]).astype(np.uint8)
+    medi = ((L >= s["grigio_basso"]) & (L < s["grigio_alto"])).astype(np.uint8)
+    vicino_scuro = cv2.dilate(scuri, np.ones((5, 5), np.uint8))
+    isolati = medi & (1 - vicino_scuro)
+    # Conta solo tratti grigi di una certa estensione (matita, foto): il rumore è puntiforme.
+    n, _, stats, _ = cv2.connectedComponentsWithStats(isolati, connectivity=8)
+    aree = stats[1:, cv2.CC_STAT_AREA] if n > 1 else np.array([], dtype=np.int64)
+    estesi = float(aree[aree >= 25].sum()) / float(L.size)
+    return {"quota_colore": quota, "picco_croma": picco, "quota_grigi": estesi}
+
+
+def classifica_pagina(bgr, m) -> str:
+    """Decide fra 'colore', 'grigio' e 'bn'. Nel dubbio sceglie il grigio.
+
+    Colore: croma oltre soglia su una quota non trascurabile di pixel, oppure un
+    picco di croma (timbri piccoli). Bianco e nero: nessun colore e nessun tratto
+    grigio isolato, cioè lontano dal nucleo nero dei caratteri (matita, foto, retini).
+    """
+    s = SOGLIE_CLASSIFICA
+    mis = misure_pagina(bgr, m)
+    if mis["quota_colore"] > s["quota_colore"] or (
+            mis["quota_colore"] > s["quota_timbro"] and mis["picco_croma"] > s["picco_croma"]):
+        return "colore"
+    if mis["quota_grigi"] > s["quota_grigi"]:
+        return "grigio"
+    return "bn"
+
+
+def _classifica_pagina_vecchia(bgr, m) -> str:
+    np, cv2 = m["numpy"], m["cv2"]
+    h, w = bgr.shape[:2]
+    scala = 1240.0 / max(1, min(h, w))
+    if scala < 1:
+        bgr = cv2.resize(bgr, (int(w * scala), int(h * scala)), interpolation=cv2.INTER_AREA)
+    # Esclude una cornice del 4%: ai bordi restano spesso lembi dello sfondo (tavolo, dita).
+    hh, ww = bgr.shape[:2]
+    my, mx = int(hh * 0.04), int(ww * 0.04)
+    bgr = bgr[my:hh - my, mx:ww - mx]
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    maschera, croma = maschera_colore(lab, np, cv2)
+    quota = float((maschera > 0).mean())
+    picco = float(np.percentile(croma[maschera > 0], 99)) if maschera.any() else 0.0
+    if quota > 0.002 or (quota > 0.0002 and picco > 28):
+        return "colore"
+    L = lab[..., 0]
+    scuri = (L < 110).astype(np.uint8)
+    medi = ((L >= 110) & (L < 215)).astype(np.uint8)
+    vicino_scuro = cv2.dilate(scuri, np.ones((5, 5), np.uint8))
+    isolati = medi & (1 - vicino_scuro)
+    # Conta solo tratti grigi di una certa estensione (matita, foto): il rumore è puntiforme.
+    n, _, stats, _ = cv2.connectedComponentsWithStats(isolati, connectivity=8)
+    estesi = int(stats[1:, cv2.CC_STAT_AREA][stats[1:, cv2.CC_STAT_AREA] >= 25].sum()) if n > 1 else 0
+    if estesi / float(L.size) > 0.0001:
+        return "grigio"
+    return "bn"
+
+
+def binarizza_sauvola(grigio, dpi: int, m, k: float = 0.2):
+    """Binarizzazione di Sauvola; finestra proporzionale alla risoluzione (dpi/6)."""
+    np, cv2 = m["numpy"], m["cv2"]
+    finestra = max(15, int(dpi / 6)) | 1
+    g = grigio.astype(np.float64)
+    media = cv2.boxFilter(g, -1, (finestra, finestra), borderType=cv2.BORDER_REFLECT)
+    media2 = cv2.boxFilter(g * g, -1, (finestra, finestra), borderType=cv2.BORDER_REFLECT)
+    dev = np.sqrt(np.maximum(media2 - media * media, 0))
+    soglia = media * (1 + k * (dev / 128.0 - 1))
+    return (g > soglia)   # True = bianco
+
+
+# ---------------------------------------------------------------------------
+# Elaborazione di una pagina
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PaginaElaborata:
+    dati: bytes
+    formato: str            # "tiff-g4" | "jpeg"
+    modalita: str           # "bn" | "grigio" | "colore"
+    dpi: int
+    larghezza_px: int
+    altezza_px: int
+    prospettiva: str        # "corretta" | "non trovata" | "non richiesta"
+    inclinazione_gradi: float
+    altezza_caratteri_px: float | None
+    avvisi: list[str] = field(default_factory=list)
+
+
+def _dpi_stimati(pagina: PaginaGrezza, larghezza_px: float, altezza_px: float, avvisi: list[str]) -> float:
+    if pagina.dpi_dichiarati and pagina.origine in {"scansione", "pdf"} and pagina.dpi_dichiarati >= 100:
+        return pagina.dpi_dichiarati
+    lato_corto = min(larghezza_px, altezza_px)
+    avvisi.append("dimensione reale stimata come A4")
+    return lato_corto / (LATO_CORTO_A4_MM / MM_PER_POLLICE)
+
+
+def altezza_caratteri(grigio, m) -> float | None:
+    """Mediana dell'altezza dei segni di testo, in pixel (stima della dimensione del carattere)."""
+    np, cv2 = m["numpy"], m["cv2"]
+    _, inch = cv2.threshold(grigio, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(inch, connectivity=8)
+    if n <= 1:
+        return None
+    altezze = stats[1:, cv2.CC_STAT_HEIGHT]
+    larghezze = stats[1:, cv2.CC_STAT_WIDTH]
+    scelti = altezze[(altezze >= 4) & (altezze <= 200) & (larghezze <= 3 * altezze)]
+    if len(scelti) < 20:
+        return None
+    return float(np.median(scelti))
+
+
+def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str | None = None) -> PaginaElaborata:
+    np, cv2, Image = m["numpy"], m["cv2"], m["PIL"].Image
+    avvisi: list[str] = []
+    bgr = pagina.bgr
+    h, w = bgr.shape[:2]
+
+    # 1. Prospettiva (solo per le foto; le scansioni sono già piane)
+    stato_prospettiva = "non richiesta"
+    M = np.eye(3, dtype=np.float64)
+    larghezza, altezza = float(w), float(h)
+    if pagina.origine == "foto" or pagina.dpi_dichiarati is None:
+        trovata = trova_pagina(bgr, m)
+        if trovata["trovata"]:
+            q = trovata["angoli"]
+            larghezza = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3]))
+            altezza = max(np.linalg.norm(q[3] - q[0]), np.linalg.norm(q[2] - q[1]))
+            dest = np.array([[0, 0], [larghezza - 1, 0], [larghezza - 1, altezza - 1], [0, altezza - 1]],
+                            dtype=np.float32)
+            M = cv2.getPerspectiveTransform(q.astype(np.float32), dest).astype(np.float64)
+            stato_prospettiva = "corretta"
+        else:
+            stato_prospettiva = "non trovata"
+            avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio")
+
+    # 2. Inclinazione, stimata sull'immagine già raddrizzata in prospettiva
+    anteprima = cv2.warpPerspective(bgr, M, (int(larghezza), int(altezza)), flags=cv2.INTER_LINEAR,
+                                    borderMode=cv2.BORDER_REPLICATE)
+    angolo = stima_inclinazione(cv2.cvtColor(anteprima, cv2.COLOR_BGR2GRAY), m)
+    if abs(angolo) < 0.15:
+        angolo = 0.0
+
+    # 3. Risoluzione d'arrivo: dipende dalla modalità, che si decide sulla pagina raddrizzata
+    dpi_origine = _dpi_stimati(pagina, larghezza, altezza, avvisi)
+    luce = profilo["correggi_luce"]
+    provvisoria = correggi_luce(anteprima, m) if luce else anteprima
+    modalita = modalita_forzata or profilo["modalita_fissa"] or classifica_pagina(provvisoria, m)
+    dpi = int(profilo["dpi"][modalita])
+    scala = dpi / dpi_origine
+    if scala > 2.0:
+        avvisi.append("risoluzione molto bassa: ingrandimento limitato a 2x, conviene rifare la foto")
+        scala = 2.0
+        dpi = int(round(dpi_origine * 2.0))
+
+    # 4. Una sola ricampionatura: prospettiva + rotazione + scala composte
+    lw, lh = larghezza * scala, altezza * scala
+    rad = math.radians(angolo)
+    nw = abs(lw * math.cos(rad)) + abs(lh * math.sin(rad))
+    nh = abs(lw * math.sin(rad)) + abs(lh * math.cos(rad))
+    S = np.diag([scala, scala, 1.0])
+    R = np.vstack([cv2.getRotationMatrix2D((lw / 2, lh / 2), angolo, 1.0), [0, 0, 1]])
+    R[0, 2] += (nw - lw) / 2
+    R[1, 2] += (nh - lh) / 2
+    sorgente = bgr
+    T = R @ S @ M
+    if scala < 0.7:
+        # Riduzione preliminare con media d'area, per evitare l'aliasing
+        pre = max(scala / 0.9, 0.05)
+        sorgente = cv2.resize(bgr, (max(1, int(w * pre)), max(1, int(h * pre))), interpolation=cv2.INTER_AREA)
+        T = T @ np.linalg.inv(np.diag([pre, pre, 1.0]))
+    risultato = cv2.warpPerspective(sorgente, T, (int(round(nw)), int(round(nh))),
+                                    flags=cv2.INTER_LANCZOS4 if scala > 1 else cv2.INTER_CUBIC,
+                                    borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+    if luce:
+        risultato = correggi_luce(risultato, m)
+
+    # 5. Codifica
+    rh, rw = risultato.shape[:2]
+    buffer = io.BytesIO()
+    grigio = cv2.cvtColor(risultato, cv2.COLOR_BGR2GRAY)
+    if modalita == "bn":
+        bianco = binarizza_sauvola(grigio, dpi, m)
+        Image.fromarray((bianco * 255).astype(np.uint8)).convert("1").save(
+            buffer, format="TIFF", compression="group4", dpi=(dpi, dpi))
+        formato = "tiff-g4"
+    elif modalita == "grigio":
+        Image.fromarray(grigio).save(buffer, format="JPEG", quality=profilo["qualita_jpeg"]["grigio"],
+                                     dpi=(dpi, dpi), optimize=True)
+        formato = "jpeg"
+    else:
+        rgb = cv2.cvtColor(risultato, cv2.COLOR_BGR2RGB)
+        Image.fromarray(rgb).save(buffer, format="JPEG", quality=profilo["qualita_jpeg"]["colore"],
+                                  dpi=(dpi, dpi), optimize=True)
+        formato = "jpeg"
+    return PaginaElaborata(buffer.getvalue(), formato, modalita, dpi, rw, rh, stato_prospettiva,
+                           round(angolo, 2), altezza_caratteri(grigio, m), avvisi)
+
+
+# ---------------------------------------------------------------------------
+# PDF, OCR, limiti
+# ---------------------------------------------------------------------------
+
+def assembla_pdf(pagine: list[PaginaElaborata], destinazione: Path, m) -> None:
+    img2pdf = m["img2pdf"]
+    with open(destinazione, "wb") as f:
+        f.write(img2pdf.convert([p.dati for p in pagine]))
+
+
+def trova_tesseract() -> str | None:
+    trovato = shutil.which("tesseract")
+    if trovato:
+        return trovato
+    candidati = []
+    if os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+                     os.environ.get("LOCALAPPDATA")):
+            if base:
+                candidati.append(Path(base) / "Tesseract-OCR" / "tesseract.exe")
+                candidati.append(Path(base) / "Programs" / "Tesseract-OCR" / "tesseract.exe")
+    else:
+        candidati += [Path("/opt/homebrew/bin/tesseract"), Path("/usr/local/bin/tesseract"),
+                      Path("/usr/bin/tesseract"), Path("/opt/local/bin/tesseract")]
+    for c in candidati:
+        if c.is_file():
+            return str(c)
+    return None
+
+
+def lingue_tesseract(eseguibile: str) -> set[str]:
+    try:
+        uscita = subprocess.run([eseguibile, "--list-langs"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    righe = (uscita.stdout + uscita.stderr).splitlines()
+    return {r.strip() for r in righe if r.strip() and " " not in r.strip() and not r.strip().endswith(":")}
+
+
+def ocrmypdf_disponibile() -> bool:
+    try:
+        import ocrmypdf  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def applica_ocr(ingresso: Path, uscita: Path, oversample: int | None) -> tuple[bool, str]:
+    """Aggiunge il livello di testo invisibile con OCRmyPDF; l'immagine visibile non cambia."""
+    tesseract = trova_tesseract()
+    if not tesseract:
+        return False, "Tesseract non trovato: PDF prodotto senza testo ricercabile"
+    if not ocrmypdf_disponibile():
+        return False, "OCRmyPDF non installato: PDF prodotto senza testo ricercabile"
+    lingue = lingue_tesseract(tesseract)
+    if "ita" in lingue:
+        lingua = "ita+eng" if "eng" in lingue else "ita"
+        avviso = ""
+    else:
+        lingua = "eng"
+        avviso = "lingua italiana di Tesseract assente: OCR in inglese, meno accurato"
+    comando = [sys.executable, "-m", "ocrmypdf", "--language", lingua, "--rotate-pages",
+               "--output-type", "pdf", "--optimize", "1", "--quiet"]
+    if oversample:
+        comando += ["--oversample", str(oversample)]
+    comando += [str(ingresso), str(uscita)]
+    ambiente = dict(os.environ)
+    ambiente["PATH"] = str(Path(tesseract).parent) + os.pathsep + ambiente.get("PATH", "")
+    try:
+        esito = subprocess.run(comando, capture_output=True, text=True, env=ambiente, timeout=3600)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.error("ocrmypdf non avviato: %s", e)
+        return False, "OCR non riuscito: PDF prodotto senza testo ricercabile"
+    if esito.returncode != 0 or not uscita.exists():
+        log.error("ocrmypdf codice %s: %s", esito.returncode, esito.stderr[-2000:])
+        return False, "OCR non riuscito: PDF prodotto senza testo ricercabile"
+    return True, avviso
+
+
+def caratteri_per_pagina(pdf: Path, m) -> list[int]:
+    pdfium = m["pypdfium2"]
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        return [len(re.sub(r"\s", "", doc[i].get_textpage().get_text_range())) for i in range(len(doc))]
+    finally:
+        doc.close()
+
+
+def suddividi(pdf: Path, limite_byte: int, m) -> list[Path]:
+    """Divide il PDF in parti ciascuna sotto il limite, conservando ordine e pagine."""
+    pikepdf = m["pikepdf"]
+    parti: list[list[int]] = []
+    with pikepdf.open(pdf) as sorgente:
+        totale = len(sorgente.pages)
+
+        def misura(indici: list[int]) -> int:
+            nuovo = pikepdf.new()
+            for i in indici:
+                nuovo.pages.append(sorgente.pages[i])
+            b = io.BytesIO()
+            nuovo.save(b)
+            return b.tell()
+
+        corrente: list[int] = []
+        for i in range(totale):
+            if corrente and misura(corrente + [i]) > limite_byte:
+                parti.append(corrente)
+                corrente = [i]
+            else:
+                corrente.append(i)
+            if len(corrente) == 1 and misura(corrente) > limite_byte:
+                raise ErroreUtente("una singola pagina supera il limite: riduci la qualità o la risoluzione", 2)
+        if corrente:
+            parti.append(corrente)
+        percorsi = []
+        n = len(parti)
+        for k, indici in enumerate(parti, start=1):
+            destinazione = pdf.with_name(f"{pdf.stem}.parte-{k}-di-{n}.pdf")
+            if os.path.lexists(destinazione):
+                raise ErroreUtente("esiste già un file con il nome di una delle parti", 4)
+            nuovo = pikepdf.new()
+            for i in indici:
+                nuovo.pages.append(sorgente.pages[i])
+            nuovo.save(destinazione)
+            percorsi.append(destinazione)
+    return percorsi
+
+
+def _versioni(m) -> dict:
+    v = {"ottimizza": VERSIONE, "python": platform.python_version(), "sistema": platform.system()}
+    for nome in ("cv2", "numpy", "img2pdf", "pikepdf"):
+        v[nome] = getattr(m[nome], "__version__", "?")
+    v["Pillow"] = m["PIL"].__version__
+    try:
+        import ocrmypdf
+        v["ocrmypdf"] = ocrmypdf.__version__
+    except ImportError:
+        v["ocrmypdf"] = None
+    t = trova_tesseract()
+    if t:
+        try:
+            uscita = subprocess.run([t, "--version"], capture_output=True, text=True, timeout=30)
+            v["tesseract"] = (uscita.stdout or uscita.stderr).splitlines()[0]
+        except (OSError, subprocess.SubprocessError, IndexError):
+            v["tesseract"] = "?"
+    else:
+        v["tesseract"] = None
+    return v
+
+
+def _mb(n: int) -> str:
+    return f"{n / MB:.2f}".replace(".", ",") + " MB"
+
+
+# ---------------------------------------------------------------------------
+# Programma principale
+# ---------------------------------------------------------------------------
+
+def _analizza_argomenti(argv):
+    p = argparse.ArgumentParser(description="Ottimizza foto e scansioni di documenti, in locale.")
+    p.add_argument("ingressi", nargs="+", help="immagini, un PDF di scansione o una cartella")
+    p.add_argument("--uscita", help="PDF da creare (predefinito: <primo file>.ottimizzato.pdf)")
+    p.add_argument("--profilo", choices=sorted(PROFILI), default="deposito")
+    p.add_argument("--rito", choices=sorted(RITI), default="nessuno")
+    p.add_argument("--modalita", choices=["auto", "bn", "grigio", "colore"], default="auto",
+                   help="forza la modalità per tutte le pagine")
+    p.add_argument("--modalita-pagina", action="append", default=[], metavar="N:MODALITA",
+                   help="forza la modalità di una pagina, es. 3:colore (ripetibile)")
+    p.add_argument("--senza-ocr", action="store_true", help="non aggiunge il testo ricercabile")
+    p.add_argument("--limite-mb", type=float, help="limite per file personalizzato, in MB")
+    p.add_argument("--rapporto", help="file JSON del rapporto (predefinito: accanto al PDF)")
+    p.add_argument("--anteprima", action="store_true",
+                   help="crea il foglio prima/dopo e lo apre nel visualizzatore del computer")
+    return p.parse_args(argv)
+
+
+def esegui(argv=None) -> int:
+    args = _analizza_argomenti(argv)
+    m = _importa_dipendenze()
+    file = raccogli_ingressi(args.ingressi)
+    uscita = Path(args.uscita) if args.uscita else file[0].with_name(file[0].stem + ".ottimizzato.pdf")
+    if uscita.suffix.lower() != ".pdf":
+        raise ErroreUtente("il file d'uscita deve avere estensione .pdf")
+    if os.path.lexists(uscita):
+        raise ErroreUtente("il file d'uscita esiste già: scegli un altro nome", 4)
+    if any(uscita.resolve() == f.resolve() for f in file):
+        raise ErroreUtente("il file d'uscita coincide con un originale", 4)
+    rapporto_path = Path(args.rapporto) if args.rapporto else uscita.with_suffix(".rapporto.json")
+    if os.path.lexists(rapporto_path):
+        raise ErroreUtente("il file del rapporto esiste già: scegli un altro nome", 4)
+
+    logging.basicConfig(filename=str(uscita.with_suffix(".log")), level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    impronte_prima = {str(i): sha256_file(f) for i, f in enumerate(file, start=1)}
+    peso_ingresso = sum(f.stat().st_size for f in file)
+
+    forzate: dict[int, str] = {}
+    for voce in args.modalita_pagina:
+        try:
+            n, mod = voce.split(":")
+            if mod not in {"bn", "grigio", "colore"}:
+                raise ValueError
+            forzate[int(n)] = mod
+        except ValueError:
+            raise ErroreUtente("formato di --modalita-pagina non valido (usa N:bn, N:grigio o N:colore)")
+
+    profilo = PROFILI[args.profilo]
+    grezze = leggi_pagine(file, m)
+    elaborate: list[PaginaElaborata] = []
+    for numero, g in enumerate(grezze, start=1):
+        forzata = forzate.get(numero) or (None if args.modalita == "auto" else args.modalita)
+        elaborate.append(elabora_pagina(g, profilo, m, forzata))
+        print(f"pagina {numero}/{len(grezze)} elaborata", file=sys.stderr, flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="ottimizza-") as tmp:
+        provvisorio = Path(tmp) / "senza-ocr.pdf"
+        assembla_pdf(elaborate, provvisorio, m)
+        ocr_fatto, avviso_ocr = False, ""
+        if not args.senza_ocr:
+            altezze = [p.altezza_caratteri_px for p in elaborate if p.altezza_caratteri_px]
+            oversample = None
+            if altezze:
+                minima = min(altezze)
+                dpi_min = min(p.dpi for p in elaborate)
+                if minima < 20:
+                    oversample = min(600, int(math.ceil(dpi_min * 24 / minima / 50.0) * 50))
+            con_ocr = Path(tmp) / "con-ocr.pdf"
+            ocr_fatto, avviso_ocr = applica_ocr(provvisorio, con_ocr, oversample)
+            if ocr_fatto:
+                provvisorio = con_ocr
+        shutil.copyfile(provvisorio, uscita)
+
+    peso_uscita = uscita.stat().st_size
+    caratteri = caratteri_per_pagina(uscita, m) if ocr_fatto else [0] * len(elaborate)
+    rito = RITI[args.rito]
+    limite = args.limite_mb or rito["per_file"]
+    parti: list[Path] = []
+    avvisi_generali: list[str] = []
+    if avviso_ocr:
+        avvisi_generali.append(avviso_ocr)
+    if limite and peso_uscita > limite * MB:
+        parti = suddividi(uscita, int(limite * MB), m)
+        avvisi_generali.append(f"il PDF supera il limite di {limite:g} MB: diviso in {len(parti)} parti")
+    if rito["totale"]:
+        quota = peso_uscita / (rito["totale"] * MB) * 100
+        avvisi_generali.append(f"occupa il {quota:.1f}% del limite complessivo del deposito ({rito['nota']})"
+                               .replace(".", ",", 1))
+
+    impronte_dopo = {str(i): sha256_file(f) for i, f in enumerate(file, start=1)}
+    if impronte_dopo != impronte_prima:   # non dovrebbe mai accadere
+        raise ErroreUtente("un originale risulta modificato durante l'elaborazione: controlla subito", 1)
+
+    rapporto = {
+        "versioni": _versioni(m),
+        "profilo": args.profilo,
+        "rito": args.rito,
+        "ingressi": [{"file": i, "sha256": h} for i, h in impronte_prima.items()],
+        "peso_ingresso_byte": peso_ingresso,
+        "uscita": {"sha256": sha256_file(uscita), "peso_byte": peso_uscita,
+                   "parti": [{"sha256": sha256_file(p), "peso_byte": p.stat().st_size} for p in parti]},
+        "ocr": ocr_fatto,
+        "pagine": [{
+            "numero": i, "file": e_g.numero_file, "modalita": e.modalita, "dpi": e.dpi,
+            "pixel": [e.larghezza_px, e.altezza_px], "formato": e.formato,
+            "prospettiva": e.prospettiva, "inclinazione_gradi": e.inclinazione_gradi,
+            "byte_immagine": len(e.dati), "caratteri_riconosciuti": caratteri[i - 1] if i - 1 < len(caratteri) else 0,
+            "avvisi": e.avvisi,
+        } for i, (e, e_g) in enumerate(zip(elaborate, grezze), start=1)],
+        "avvisi": avvisi_generali,
+    }
+    with open(rapporto_path, "x", encoding="utf-8") as f:
+        json.dump(rapporto, f, ensure_ascii=False, indent=2)
+
+    # Riepilogo: solo numeri e avvisi, nessun testo né nome di file.
+    conteggio = {k: sum(1 for e in elaborate if e.modalita == k) for k in ("bn", "grigio", "colore")}
+    riduzione = (1 - peso_uscita / peso_ingresso) * 100 if peso_ingresso else 0
+    print(f"Fatto: {len(file)} file, {len(elaborate)} pagine.")
+    print(f"Peso: {_mb(peso_ingresso)} -> {_mb(peso_uscita)} ({riduzione:+.0f}% di riduzione)".replace("+", ""))
+    print(f"Pagine: {conteggio['bn']} bianco e nero, {conteggio['grigio']} grigio, {conteggio['colore']} colore.")
+    print("Testo ricercabile (OCR): " + ("sì" if ocr_fatto else "no"))
+    for i, e in enumerate(elaborate, start=1):
+        avvisi_pagina = list(e.avvisi)
+        if ocr_fatto and caratteri[i - 1] < 20:
+            avvisi_pagina.append("poco o nessun testo riconosciuto")
+        avvisi_pagina = [a for a in avvisi_pagina if a != "dimensione reale stimata come A4"]
+        if avvisi_pagina:
+            print(f"Avviso pagina {i}: " + "; ".join(avvisi_pagina))
+    for a in avvisi_generali:
+        print("Avviso: " + a)
+    if parti:
+        print(f"Creati {len(parti)} file in parti, accanto al PDF completo.")
+    print("Originali invariati (impronte SHA-256 controllate). Rapporto dettagliato salvato accanto al PDF.")
+    print("Prima di depositare, confronta a vista ogni pagina con l'originale.")
+
+    if args.anteprima:
+        try:
+            from anteprima import crea_anteprima, apri_nel_visualizzatore
+            foglio = crea_anteprima(file, uscita)
+            apri_nel_visualizzatore(foglio)
+            print("Anteprima prima/dopo aperta nel visualizzatore del computer.")
+        except Exception as e:  # l'anteprima non deve far fallire il lavoro già fatto
+            log.error("anteprima non riuscita: %s", e)
+            print("Avviso: anteprima non riuscita; apri il PDF e confrontalo con le foto.")
+    return 0
+
+
+def main(argv=None) -> int:
+    try:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+    try:
+        return esegui(argv)
+    except ErroreUtente as e:
+        print(f"Errore: {e}.")
+        return e.codice
+    except KeyboardInterrupt:
+        print("Interrotto.")
+        return 1
+    except Exception as e:   # messaggio generico: i dettagli (senza contenuti) restano nel log locale
+        log.exception("errore interno")
+        print(f"Errore interno ({type(e).__name__}). I dettagli tecnici sono nel file .log accanto all'uscita.")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.exit(main())
