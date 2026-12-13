@@ -308,6 +308,12 @@ def _raffina_angoli(punti, q, np, cv2):
     return nuovi
 
 
+# Differenza minima di luminosità (0-255) fra carta e sfondo lungo un lato del foglio.
+# Un quadrilatero è accettato solo se almeno 3 lati su 4 la superano: così il blocco
+# di testo su carta bianca non viene scambiato per il foglio.
+SOGLIA_CONTRASTO_BORDO = 20
+
+
 def trova_pagina(bgr, m) -> dict:
     """Cerca il quadrilatero del foglio. Restituisce angoli e una valutazione di fiducia.
 
@@ -331,7 +337,35 @@ def trova_pagina(bgr, m) -> dict:
         bordi = cv2.Canny(grigio, basso, alto)
         maschere.append(cv2.morphologyEx(bordi, cv2.MORPH_CLOSE, nucleo, iterations=2))
 
+    def contrasto_bordi(q) -> int:
+        """Quanti lati separano carta chiara da uno sfondo diverso.
+
+        Per ogni lato confronta la mediana di una fascia appena dentro e di una appena
+        fuori. Il bordo di un blocco di testo ha carta bianca da entrambe le parti."""
+        lati = 0
+        centro = q.mean(axis=0)
+        spess = max(3, int(0.015 * max(ph, pw)))
+        for i in range(4):
+            a, b = q[i], q[(i + 1) % 4]
+            t = np.linspace(0.15, 0.85, 40)[:, None]
+            punti = a + t * (b - a)
+            norm = np.array([-(b - a)[1], (b - a)[0]], dtype=np.float32)
+            norm /= (np.linalg.norm(norm) + 1e-9)
+            if np.dot(centro - (a + b) / 2, norm) < 0:
+                norm = -norm              # norm punta verso l'interno
+            dentro, fuori = [], []
+            for k in range(2, 2 + spess):
+                for lista, segno in ((dentro, 1), (fuori, -1)):
+                    pp = np.round(punti + segno * k * norm).astype(int)
+                    ok = (pp[:, 0] >= 0) & (pp[:, 0] < pw) & (pp[:, 1] >= 0) & (pp[:, 1] < ph)
+                    lista.extend(grigio[pp[ok, 1], pp[ok, 0]].tolist())
+            if len(dentro) > 20 and len(fuori) > 20:
+                if abs(float(np.median(dentro)) - float(np.median(fuori))) >= SOGLIA_CONTRASTO_BORDO:
+                    lati += 1
+        return lati
+
     migliore = None
+    scartati = 0
     for maschera in maschere:
         contorni, _ = cv2.findContours(maschera, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for c in sorted(contorni, key=cv2.contourArea, reverse=True)[:5]:
@@ -350,10 +384,13 @@ def trova_pagina(bgr, m) -> dict:
             sul_bordo = any(x < margine or y < margine or x > pw - 1 - margine or y > ph - 1 - margine
                             for x, y in q)
             valido = (0.20 <= area <= 0.97 and all(60 <= a <= 120 for a in angoli) and not sul_bordo)
+            if valido and contrasto_bordi(q) < 3:
+                valido = False
+                scartati += 1
             if valido and (migliore is None or area > migliore["area"]):
                 migliore = {"angoli": q / scala, "area": area}
     if migliore is None:
-        return {"trovata": False, "angoli": None, "area": None}
+        return {"trovata": False, "angoli": None, "area": None, "scartati_senza_bordo": scartati}
     return {"trovata": True, "angoli": migliore["angoli"], "area": migliore["area"]}
 
 
