@@ -1,0 +1,135 @@
+---
+name: ottimizza-scansioni
+description: >
+  Trasforma foto da cellulare e scansioni di documenti cartacei (ombre, pagine
+  storte o in prospettiva, colori, file pesanti) in PDF leggeri, leggibili e
+  ricercabili con OCR, pronti da allegare ai depositi telematici (civile,
+  penale, amministrativo, tributario). Tutto avviene sul computer con strumenti
+  open source su macOS, Windows e Linux: i documenti non vanno all'assistente
+  né in rete. Controlla gli strumenti e ne guida l'installazione solo con il
+  consenso dell'utente. Usa quando l'utente chiede di ottimizzare, pulire,
+  raddrizzare, alleggerire o rendere ricercabili scansioni o foto di documenti,
+  di preparare allegati per il PCT o altri depositi, o di ridurre il peso di un
+  PDF scansionato. Non usare per PDF nativi o firmati digitalmente, né per
+  l'atto principale, che non può essere una scansione (salvo, nel penale, gli
+  atti formati personalmente dalle parti).
+---
+
+# Ottimizza scansioni e foto di documenti
+
+Questa skill guida l'uso di `scripts/ottimizza.py`, che sul computer dell'utente:
+
+- trova il foglio nella foto e corregge prospettiva e inclinazione;
+- toglie ombre e luce irregolare;
+- sceglie per ogni pagina bianco e nero, grigio o colore (timbri, firme ed
+  evidenziature restano a colori);
+- comprime senza perdita per il bianco e nero e con JPEG controllato per grigio
+  e colore;
+- aggiunge il testo ricercabile (OCR) con OCRmyPDF e Tesseract;
+- controlla i limiti di peso del rito e, se serve, divide il PDF.
+
+L'originale non viene mai modificato. Accanto al PDF finale nascono un rapporto
+JSON (solo numeri e impronte SHA-256) e, su richiesta, un'anteprima «prima | dopo».
+
+## Regola di riservatezza (vale sempre)
+
+I documenti **non devono arrivare all'assistente**. Quindi:
+
+- **non** aprire, leggere o guardare immagini, PDF, anteprime o file `.log`
+  dell'utente: niente Read, niente visione, niente `cat`, `pdftotext` o simili;
+- **non** passare i file a docling, ad altre skill o a strumenti online;
+- **non** chiedere all'utente di allegarli alla chat;
+- leggi soltanto il riepilogo stampato dallo script e, se serve, il rapporto
+  `.rapporto.json`: contengono numeri e avvisi, mai testo del documento né nomi;
+- consiglia nomi di file e cartelle neutri (es. `allegato-3`): i percorsi
+  compaiono nella conversazione.
+
+Dettagli, rischi residui e blindatura facoltativa: [references/riservatezza.md](references/riservatezza.md).
+
+## Chi esegue il comando: dipende dall'ambiente
+
+**Claude Desktop (chat) e Claude Cowork:** non eseguire lo script. Nei piani
+Pro, Max e Ultra le attività di Cowork girano nel cloud dal 6 ottobre 2026:
+i file che Claude apre o elabora vengono copiati sui server. Prepara invece il
+comando completo e chiedi all'utente di incollarlo nel Terminale (Mac/Linux) o
+in PowerShell (Windows), poi di riportarti, se vuole, solo il riepilogo numerico.
+
+**Claude Code e Codex sul computer dell'utente:** puoi eseguire tu lo script,
+perché vedi solo il riepilogo. Se l'utente preferisce non far toccare i file
+all'assistente, usa la modalità «comando all'utente» descritta sopra.
+In Claude Code puoi proporre la blindatura con regole di permesso (vedi
+riservatezza.md), da applicare solo con il suo consenso.
+
+Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
+
+## Flusso
+
+1. **Chiarisci in breve**:
+   - quali file (foto, cartella o PDF di scansione) e in che ordine;
+   - per quale deposito (`civile`, `penale`, `amministrativo`, `amministrativo-pec`,
+     `tributario` o nessuno);
+   - se colori e aspetto sono materia di discussione: in quel caso usa il profilo
+     `fedele`.
+   Se il PDF è nativo o firmato digitalmente, spiega che non va rielaborato e fermati.
+2. **Controlla gli strumenti** con `scripts/check_environment.py`, che è in sola
+   lettura. Se mancano componenti, apri [references/installazione.md](references/installazione.md):
+   spiega le sei informazioni richieste e attendi un sì esplicito prima di installare.
+   Senza Tesseract si può procedere lo stesso: il PDF sarà pulito e leggero, ma
+   non ricercabile.
+3. **Esegui o fai eseguire** il comando (vedi sotto).
+4. **Riferisci il riepilogo**:
+   - peso prima e dopo, pagine per modalità, OCR sì/no;
+   - avvisi per pagina: «bordi non trovati», «risoluzione molto bassa»,
+     «poco testo riconosciuto»;
+   - per i limiti del rito, ricorda che il limite vale per l'intero deposito.
+5. **Controllo a vista**: proponi `--anteprima`, che apre sul computer
+   dell'utente il confronto «prima | dopo». Ricorda che la conformità della
+   copia la attesta l'avvocato dopo aver guardato ogni pagina: timbri, firme,
+   cifre, margini. Se una pagina è venuta male, rielabora con `--modalita-pagina N:colore`
+   o `--profilo fedele`, oppure consiglia di rifare la foto.
+
+## Comandi
+
+`<SKILL>` è la cartella di questa skill e `<PY>` è il Python dell'ambiente
+dedicato (vedi installazione.md). Usa sempre le virgolette intorno ai percorsi.
+
+macOS e Linux:
+
+```sh
+'<PY>' '<SKILL>/scripts/check_environment.py'
+'<PY>' '<SKILL>/scripts/ottimizza.py' '/percorso/cartella-foto' --rito civile --anteprima
+```
+
+Windows (PowerShell):
+
+```powershell
+& '<PY>' '<SKILL>\scripts\check_environment.py'
+& '<PY>' '<SKILL>\scripts\ottimizza.py' 'C:\percorso\cartella-foto' --rito civile --anteprima
+```
+
+| Opzione | Effetto |
+|---|---|
+| `--uscita file.pdf` | nome del PDF da creare (predefinito: `<primo file>.ottimizzato.pdf`); non sovrascrive mai |
+| `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio e colore 200 dpi |
+| `--profilo fedele` | solo geometria, sempre a colori, 300 dpi, nessuna correzione della luce |
+| `--profilo atto-della-parte-penale` | bianco e nero 200 dpi: nel penale, atti formati personalmente dalle parti e depositati come atto principale (art. 15, lett. g, specifiche DGSIA 2024) |
+| `--rito ...` | controlla i limiti di peso e divide il PDF se necessario |
+| `--modalita bn\|grigio\|colore` | forza la modalità per tutte le pagine |
+| `--modalita-pagina 3:colore` | forza la modalità di una pagina (ripetibile) |
+| `--senza-ocr` | niente testo ricercabile |
+| `--anteprima` | crea e apre il confronto «prima \| dopo» per l'utente |
+
+Codici d'uscita: 0 riuscito; 2 ingresso non valido; 3 PDF rifiutato (firmato o
+nativo); 4 file d'uscita già esistente; 5 componenti mancanti; 1 errore interno.
+
+## Limiti da dire con chiarezza
+
+- La skill migliora la leggibilità ma **non** recupera dettagli che la foto non
+  contiene. Non usa IA generativa per «ingrandire»: potrebbe inventare cifre.
+- Il riconoscimento del testo può sbagliare nomi, date e importi: il testo
+  ricercabile aiuta la ricerca, ma non sostituisce la lettura dell'immagine.
+- I limiti di deposito sono aggiornati alla data indicata in
+  [references/limiti-deposito.md](references/limiti-deposito.md): se sono passati
+  molti mesi, invita a verificarli.
+- Profili e soglie sono spiegati in [references/profili-e-parametri.md](references/profili-e-parametri.md).
+  Fedeltà e attestazione di conformità: [references/fedelta-e-attestazione.md](references/fedelta-e-attestazione.md).

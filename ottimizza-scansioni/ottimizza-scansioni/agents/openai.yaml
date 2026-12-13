@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ottimizza scansioni e foto"
+  short_description: "Foto e scansioni in PDF leggeri e ricercabili, in locale"
+  default_prompt: "Usa $ottimizza-scansioni per trasformare queste foto o scansioni in un PDF leggero e ricercabile per il deposito, senza leggere i documenti."
