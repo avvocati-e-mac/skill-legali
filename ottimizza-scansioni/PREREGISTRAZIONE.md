@@ -1,0 +1,64 @@
+# Preregistrazione delle soglie di accettazione — ottimizza-scansioni
+
+Scritta il 13 dicembre 2026, **prima** di misurare qualunque risultato della pipeline.
+Le soglie non si cambiano dopo aver visto gli esiti. Se una soglia si rivela sbagliata,
+lo si scrive in `TEST-REPORT.md` con il motivo, e la nuova soglia vale solo per le misure
+successive, dichiarate come tali.
+
+Materiale: solo pagine sintetiche generate da `tests/make_fixture.py`, con verità nota
+(immagine pulita, testo esatto, posizioni di timbro, firma, evidenziatore e matita, angoli
+della pagina). Nessun documento reale.
+
+## Definizioni
+
+- **CER**: distanza di Levenshtein fra il testo OCR e il testo vero, divisa per la lunghezza
+  del testo vero. Prima del confronto: spazi multipli ridotti a uno, a capo trattati come spazio.
+- **Token critici**: date, importi, numeri di ruolo e codici fittizi presenti nella pagina.
+  Un token è **esatto** se compare identico nel testo OCR.
+- **Ingresso allineato**: la foto rovinata riportata alle dimensioni della verità solo con un
+  ridimensionamento, senza correzioni. Serve a confrontare ingresso e uscita con la stessa misura.
+- **ΔE00**: differenza di colore CIEDE2000, media sui pixel della maschera indicata.
+
+## Cancello G: «nessuna perdita»
+
+Vale per ogni test in cui la pagina passa dall'OCR.
+
+| Condizione | Soglia |
+|---|---|
+| CER dell'uscita | ≤ CER dell'ingresso allineato + 0,002 |
+| CER assoluto, pagine con un solo difetto | ≤ 0,03 |
+| CER assoluto, pagine realistiche (tutti i difetti) | ≤ 0,05 |
+| Token critici | tutti esatti, se lo sono sull'OCR della pagina pulita |
+| SSIM dell'uscita con la verità | ≥ SSIM dell'ingresso allineato con la verità |
+
+## Soglie per funzione
+
+| # | Funzione | Soglia |
+|---|---|---|
+| 1 | Prospettiva | errore medio degli angoli ≤ 1% della diagonale dell'immagine; cancello G |
+| 1b | Prospettiva, bordi invisibili | nessun ritaglio (area d'uscita ≥ 95% di quella attesa senza ritaglio) e avviso «bassa fiducia» |
+| 2 | Raddrizzamento | angolo residuo ≤ 0,3° |
+| 3 | Rotazione 90° e 180° | CER ≤ 0,03 dopo la rotazione |
+| 4 | Ombre e luce | deviazione standard dello sfondo nelle zone bianche note ridotta di almeno il 50%; cancello G |
+| 4b | Matita tenue | contrasto dei tratti a matita ≥ 60% di quello della verità |
+| 5 | Colore conservato | ΔE00 medio nella maschera del timbro ≤ 12 e pagina classificata «colore» |
+| 6 | Decisione colore | 100% delle pagine della serie classificate come atteso |
+| 7 | Bianco e nero | immagine 1-bit nel PDF; CER ≤ CER della stessa pagina in grigio + 0,005; token critici esatti |
+| 8 | Risoluzione | pagina A4 595,3 × 841,9 pt ± 1; dpi come da profilo; CER minore di quello dell'ingresso |
+| 9 | Compressione | peso ridotto di almeno il 50% rispetto al PDF «ingenuo» della stessa foto; cancello G |
+| 10 | G4 e JBIG2 senza perdita | immagine estratta dal PDF identica pixel per pixel all'immagine 1-bit prima della codifica |
+| 11 | Livello OCR | immagine visibile identica pixel per pixel prima e dopo ocrmypdf; CER ≤ 0,03 |
+| 12 | Limiti e suddivisione | ogni parte sotto il limite; numero e ordine delle pagine conservati |
+| 13 | Originale intatto | SHA-256 dell'originale invariato; sovrascrittura dell'uscita rifiutata |
+| 14 | PDF firmato o nativo | rifiuto con codice d'uscita diverso da zero e nessun file prodotto |
+| 15 | Riservatezza | lo stdout non contiene parole del testo vero (lunghe almeno 4 lettere) né nomi dei file |
+| 16 | Profilo `fedele` | ΔE00 medio sull'intera pagina ≤ 3 rispetto all'ingresso corretto solo nella geometria |
+| 17 | Fine a fine | cancello G con soglia 0,05; peso per pagina: b/n ≤ 100 KB, grigio ≤ 300 KB, colore ≤ 500 KB |
+| 18 | Ingrandimento | con `--oversample`: CER ≤ CER senza, nessuna cifra scambiata in più, immagine visibile identica; con Lanczos: riportata alla scala originale, SSIM con l'ingresso ≥ 0,98 |
+
+## Controllo visivo
+
+Per ogni test si genera un foglio **prima | dopo | verità** con le metriche sopra le immagini.
+Il test numerico non sostituisce lo sguardo: un foglio che mostra un difetto evidente
+(timbro sparito, testo tagliato, cifra diversa) rende il test **non superato** anche con le
+metriche in soglia. Chi guarda i fogli e con quale esito si annota in `TEST-REPORT.md`.

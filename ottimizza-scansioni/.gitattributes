@@ -1,0 +1,7 @@
+# Keep LF everywhere so sources match the .skill archive on Windows checkouts too.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.tif binary
+*.skill binary
+*.pdf binary
