@@ -29,7 +29,8 @@ Per forzare la scelta: `--modalita bn|grigio|colore` (tutte le pagine) oppure `-
 ## Cosa fa all'immagine
 
 - **Ombre e luce irregolare**: l'immagine è divisa per lo sfondo stimato, solo sulla luminosità. I colori non vengono toccati e la tinta della carta è neutralizzata. Il profilo `fedele` salta questo passaggio.
-- **Prospettiva e ritaglio**: solo se i bordi del foglio sono trovati con sicurezza. Altrimenti niente ritaglio e un avviso («bordi non trovati»).
+- **Prospettiva e ritaglio**: solo se i bordi del foglio sono trovati con sicurezza. Prima si prova il metodo geometrico (OpenCV), poi, se installato, il modello DocAligner, accettato solo se almeno 2 lati separano la carta dallo sfondo. Altrimenti niente ritaglio e un avviso («bordi non trovati»): l'utente può indicare gli angoli con `scripts/angoli.py`, che li salva in `<foto>.angoli.json` accanto alla foto, e `ottimizza.py` li usa (nel rapporto: `"prospettiva": "manuale"`).
+- **Raddrizzamento fine**: applicato solo se la metà sinistra e quella destra della pagina danno lo stesso angolo (±1°). Con il testo fotografato di sbieco le righe non sono parallele e la rotazione peggiorerebbe la pagina.
 - **Inclinazione**: la pagina viene raddrizzata.
 - **Ingrandimento**: se la foto è sotto la risoluzione obiettivo, si ingrandisce con il metodo Lanczos fino a 3 volte. Non aggiunge dettagli che la foto non ha.
 - **OCR sul testo piccolo**: lo script usa `--oversample`, che cambia solo la rasterizzazione per il riconoscimento. L'immagine visibile resta identica.

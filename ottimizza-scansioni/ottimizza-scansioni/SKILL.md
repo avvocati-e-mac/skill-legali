@@ -86,7 +86,12 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    dell'utente il confronto «prima | dopo». Ricorda che la conformità della
    copia la attesta l'avvocato dopo aver guardato ogni pagina: timbri, firme,
    cifre, margini. Se una pagina è venuta male, rielabora con `--modalita-pagina N:colore`
-   o `--profilo fedele`, oppure consiglia di rifare la foto.
+   o `--profilo fedele`. Spesso la foto non si può rifare: se compare «bordi non
+   trovati» e la foto contiene anche il tavolo, fai eseguire all'utente
+   `'<PY>' '<SKILL>/scripts/angoli.py' 'foto.jpg'`. Si apre una finestra sul suo
+   computer: trascina i 4 angoli sul foglio e preme Invio. Poi rilancia
+   `ottimizza.py`, che usa da solo gli angoli salvati. La finestra la guarda
+   l'utente, mai l'assistente.
 
 ## Comandi
 

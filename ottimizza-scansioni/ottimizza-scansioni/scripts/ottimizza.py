@@ -153,6 +153,7 @@ class PaginaGrezza:
     dpi_dichiarati: float | None
     origine: str           # "foto" | "scansione" | "pdf"
     numero_file: int
+    angoli_manuali: list | None = None   # indicati dall'avvocato con angoli.py
 
 
 def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
@@ -178,7 +179,11 @@ def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
             # 271 = Make: le foto dei telefoni lo hanno, le scansioni di solito no
             origine = "foto" if exif and (271 in exif or 272 in exif) else "scansione"
             rgb = np.array(fotogramma.convert("RGB"))
-            pagine.append(PaginaGrezza(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), dpi_val, origine, n))
+            manuali = None
+            if indice == 0:
+                from angoli import leggi_angoli  # noqa: PLC0415
+                manuali = leggi_angoli(p)
+            pagine.append(PaginaGrezza(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), dpi_val, origine, n, manuali))
             indice += 1
             try:
                 im.seek(indice)
@@ -664,11 +669,15 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     stato_prospettiva = "non richiesta"
     M = np.eye(3, dtype=np.float64)
     larghezza, altezza = float(w), float(h)
-    if pagina.origine == "foto" or pagina.dpi_dichiarati is None:
+    trovata = None
+    if pagina.angoli_manuali is not None:
+        trovata = {"trovata": True, "angoli": _ordina_angoli(np.array(pagina.angoli_manuali, dtype=np.float32), np)}
+    elif pagina.origine == "foto" or pagina.dpi_dichiarati is None:
         # Prima il metodo geometrico, preciso quando i bordi sono netti; poi il modello.
         trovata = trova_pagina(bgr, m)
         if not trovata["trovata"]:
             trovata = trova_pagina_docaligner(bgr, m) or trovata
+    if trovata is not None:
         if trovata["trovata"]:
             q = trovata["angoli"]
             larghezza = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3]))
@@ -676,10 +685,11 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
             dest = np.array([[0, 0], [larghezza - 1, 0], [larghezza - 1, altezza - 1], [0, altezza - 1]],
                             dtype=np.float32)
             M = cv2.getPerspectiveTransform(q.astype(np.float32), dest).astype(np.float64)
-            stato_prospettiva = "corretta"
+            stato_prospettiva = "manuale" if pagina.angoli_manuali is not None else "corretta"
         else:
             stato_prospettiva = "non trovata"
-            avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio")
+            avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. Se la foto "
+                          "contiene anche il tavolo, indica gli angoli con angoli.py e rilancia")
 
     # 2. Inclinazione, stimata sull'immagine già raddrizzata in prospettiva
     anteprima = cv2.warpPerspective(bgr, M, (int(larghezza), int(altezza)), flags=cv2.INTER_LINEAR,
