@@ -1,0 +1,194 @@
+[
+ {
+  "foto": "Test001.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "colore",
+  "peso_foto": 209610,
+  "peso_pdf": 58872
+ },
+ {
+  "foto": "Test002.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "grigio",
+  "peso_foto": 207836,
+  "peso_pdf": 215653
+ },
+ {
+  "foto": "Test003.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 888478,
+  "peso_pdf": 495442
+ },
+ {
+  "foto": "Test004.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 69605,
+  "peso_pdf": 278622
+ },
+ {
+  "foto": "Test005.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 135335,
+  "peso_pdf": 328332
+ },
+ {
+  "foto": "Test006.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 44600,
+  "peso_pdf": 218599
+ },
+ {
+  "foto": "Test007.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 46329,
+  "peso_pdf": 215661
+ },
+ {
+  "foto": "Test008.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 47325,
+  "peso_pdf": 213660
+ },
+ {
+  "foto": "Test009.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 44236,
+  "peso_pdf": 213486
+ },
+ {
+  "foto": "Test010.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 46149,
+  "peso_pdf": 217883
+ },
+ {
+  "foto": "Test011.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 43057,
+  "peso_pdf": 224576
+ },
+ {
+  "foto": "Test012.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 46957,
+  "peso_pdf": 224889
+ },
+ {
+  "foto": "Test013.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 56475,
+  "peso_pdf": 281082
+ },
+ {
+  "foto": "Test014.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 56369,
+  "peso_pdf": 296962
+ },
+ {
+  "foto": "Test015.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "grigio",
+  "peso_foto": 105760,
+  "peso_pdf": 154942
+ },
+ {
+  "foto": "Test016.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "colore",
+  "peso_foto": 374720,
+  "peso_pdf": 187576
+ },
+ {
+  "foto": "Test017.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "grigio",
+  "peso_foto": 8498,
+  "peso_pdf": 40042
+ },
+ {
+  "foto": "Test018.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "colore",
+  "peso_foto": 71492,
+  "peso_pdf": 376325
+ },
+ {
+  "foto": "Test019.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "colore",
+  "peso_foto": 57755,
+  "peso_pdf": 319778
+ },
+ {
+  "foto": "Test020.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 1040952,
+  "peso_pdf": 159588
+ },
+ {
+  "foto": "Test021.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "grigio",
+  "peso_foto": 41910,
+  "peso_pdf": 324044
+ },
+ {
+  "foto": "Test022.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "colore",
+  "peso_foto": 42694,
+  "peso_pdf": 191541
+ },
+ {
+  "foto": "Test023.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "grigio",
+  "peso_foto": 40575,
+  "peso_pdf": 283173
+ },
+ {
+  "foto": "Test024.jpg",
+  "codice": 0,
+  "prospettiva": "non richiesta",
+  "modalita": "colore",
+  "peso_foto": 25122,
+  "peso_pdf": 136161
+ }
+]

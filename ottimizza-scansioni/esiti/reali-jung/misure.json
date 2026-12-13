@@ -1,0 +1,872 @@
+[
+ {
+  "foto": "rect_1.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 52711,
+  "peso_pdf": 310532,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_10.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 52024,
+  "peso_pdf": 267278,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_11.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 52978,
+  "peso_pdf": 260501,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.012195121951219513
+ },
+ {
+  "foto": "rect_12.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 27287,
+  "peso_pdf": 148397,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_13.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 45735,
+  "peso_pdf": 238175,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.07142857142857142
+ },
+ {
+  "foto": "rect_14.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 55596,
+  "peso_pdf": 324037,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_15.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 68425,
+  "peso_pdf": 350167,
+  "parole_foto": 0.45454545454545453,
+  "parole_pdf": 0.09090909090909091
+ },
+ {
+  "foto": "rect_16.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 43202,
+  "peso_pdf": 226943,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_17.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 39765,
+  "peso_pdf": 215148,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_18.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 38743,
+  "peso_pdf": 186809,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_19.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 46579,
+  "peso_pdf": 227697,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_2.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 47739,
+  "peso_pdf": 303278,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_20.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 48978,
+  "peso_pdf": 276710,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_21.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 56763,
+  "peso_pdf": 288674,
+  "parole_foto": 0.028846153846153848,
+  "parole_pdf": 0.09615384615384616
+ },
+ {
+  "foto": "rect_22.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 54292,
+  "peso_pdf": 256153,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.06172839506172839
+ },
+ {
+  "foto": "rect_23.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 39638,
+  "peso_pdf": 164370,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.043478260869565216
+ },
+ {
+  "foto": "rect_24.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 51823,
+  "peso_pdf": 232174,
+  "parole_foto": 0.24271844660194175,
+  "parole_pdf": 0.3786407766990291
+ },
+ {
+  "foto": "rect_25.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 33599,
+  "peso_pdf": 137901,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_26.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 37974,
+  "peso_pdf": 164738,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.15789473684210525
+ },
+ {
+  "foto": "rect_27.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 36376,
+  "peso_pdf": 161381,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_28.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 74828,
+  "peso_pdf": 386888,
+  "parole_foto": 0.04838709677419355,
+  "parole_pdf": 0.04838709677419355
+ },
+ {
+  "foto": "rect_29.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 84415,
+  "peso_pdf": 461628,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.03296703296703297
+ },
+ {
+  "foto": "rect_3.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 47769,
+  "peso_pdf": 269886,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.045454545454545456
+ },
+ {
+  "foto": "rect_30.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 71194,
+  "peso_pdf": 353798,
+  "parole_foto": 0.013333333333333334,
+  "parole_pdf": 0.04
+ },
+ {
+  "foto": "rect_31.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 40331,
+  "peso_pdf": 171776,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_32.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 52864,
+  "peso_pdf": 248466,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_33.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 47858,
+  "peso_pdf": 271925,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_34.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 73870,
+  "peso_pdf": 390125,
+  "parole_foto": 0.022222222222222223,
+  "parole_pdf": 0.06666666666666667
+ },
+ {
+  "foto": "rect_35.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 61009,
+  "peso_pdf": 294533,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.08
+ },
+ {
+  "foto": "rect_36.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 84688,
+  "peso_pdf": 496267,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_37.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 79673,
+  "peso_pdf": 421643,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.07407407407407407
+ },
+ {
+  "foto": "rect_38.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "colore",
+  "peso_foto": 78551,
+  "peso_pdf": 398557,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_39.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 84386,
+  "peso_pdf": 455399,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.05263157894736842
+ },
+ {
+  "foto": "rect_4.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 44957,
+  "peso_pdf": 236973,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_40.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 89931,
+  "peso_pdf": 495066,
+  "parole_foto": 0.012987012987012988,
+  "parole_pdf": 0.07792207792207792
+ },
+ {
+  "foto": "rect_41.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 80421,
+  "peso_pdf": 428101,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.046511627906976744
+ },
+ {
+  "foto": "rect_42.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 89314,
+  "peso_pdf": 488610,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0196078431372549
+ },
+ {
+  "foto": "rect_43.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 65771,
+  "peso_pdf": 355315,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.5
+ },
+ {
+  "foto": "rect_44.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 66973,
+  "peso_pdf": 338411,
+  "parole_foto": 0.027777777777777776,
+  "parole_pdf": 0.05555555555555555
+ },
+ {
+  "foto": "rect_45.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 58345,
+  "peso_pdf": 285446,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_46.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 60798,
+  "peso_pdf": 310119,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.061224489795918366
+ },
+ {
+  "foto": "rect_47.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 56634,
+  "peso_pdf": 279978,
+  "parole_foto": 0.03225806451612903,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_48.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 51411,
+  "peso_pdf": 245789,
+  "parole_foto": 0.0625,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_49.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 54392,
+  "peso_pdf": 291878,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_5.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 50246,
+  "peso_pdf": 285306,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_50.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "colore",
+  "peso_foto": 52175,
+  "peso_pdf": 273928,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.06896551724137931
+ },
+ {
+  "foto": "rect_51.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 50924,
+  "peso_pdf": 265371,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_52.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 52299,
+  "peso_pdf": 264841,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_53.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 56110,
+  "peso_pdf": 284203,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_54.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 52160,
+  "peso_pdf": 268859,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.01639344262295082
+ },
+ {
+  "foto": "rect_55.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 55698,
+  "peso_pdf": 281425,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_56.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 45643,
+  "peso_pdf": 232803,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_57.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 33718,
+  "peso_pdf": 162217,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_58.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 48995,
+  "peso_pdf": 243184,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_59.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 56135,
+  "peso_pdf": 309830,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_6.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 31600,
+  "peso_pdf": 271740,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_60.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 59080,
+  "peso_pdf": 338022,
+  "parole_foto": 0.014925373134328358,
+  "parole_pdf": 0.014925373134328358
+ },
+ {
+  "foto": "rect_61.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 53583,
+  "peso_pdf": 285342,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_62.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 32231,
+  "peso_pdf": 138869,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_63.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 73437,
+  "peso_pdf": 409108,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_64.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 65554,
+  "peso_pdf": 386117,
+  "parole_foto": 0.09090909090909091,
+  "parole_pdf": 0.09090909090909091
+ },
+ {
+  "foto": "rect_65.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 65215,
+  "peso_pdf": 389861,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_66.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 28210,
+  "peso_pdf": 118192,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_67.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 66710,
+  "peso_pdf": 370662,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.05357142857142857
+ },
+ {
+  "foto": "rect_68.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 64339,
+  "peso_pdf": 359200,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_69.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 62298,
+  "peso_pdf": 351656,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_7.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 44986,
+  "peso_pdf": 250140,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.02040816326530612
+ },
+ {
+  "foto": "rect_70.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 72857,
+  "peso_pdf": 386802,
+  "parole_foto": 0.022222222222222223,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_71.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 56071,
+  "peso_pdf": 288367,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_72.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 30098,
+  "peso_pdf": 127430,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_73.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 262934,
+  "peso_pdf": 583510,
+  "parole_foto": 0.8931451612903226,
+  "parole_pdf": 0.9395161290322581
+ },
+ {
+  "foto": "rect_74.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 163728,
+  "peso_pdf": 406206,
+  "parole_foto": 0.6226415094339622,
+  "parole_pdf": 0.7452830188679245
+ },
+ {
+  "foto": "rect_75.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 241900,
+  "peso_pdf": 741502,
+  "parole_foto": 0.4767676767676768,
+  "parole_pdf": 0.9636363636363636
+ },
+ {
+  "foto": "rect_76.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 187388,
+  "peso_pdf": 612902,
+  "parole_foto": 0.96045197740113,
+  "parole_pdf": 0.9887005649717514
+ },
+ {
+  "foto": "rect_77.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 167726,
+  "peso_pdf": 287244,
+  "parole_foto": 0.546875,
+  "parole_pdf": 0.9635416666666666
+ },
+ {
+  "foto": "rect_78.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 284057,
+  "peso_pdf": 663219,
+  "parole_foto": 0.8968386023294509,
+  "parole_pdf": 0.9633943427620633
+ },
+ {
+  "foto": "rect_79.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "colore",
+  "peso_foto": 234370,
+  "peso_pdf": 637621,
+  "parole_foto": 0.9124668435013262,
+  "parole_pdf": 0.9018567639257294
+ },
+ {
+  "foto": "rect_8.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 49064,
+  "peso_pdf": 275832,
+  "parole_foto": 0.0,
+  "parole_pdf": 0.0
+ },
+ {
+  "foto": "rect_80.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 242386,
+  "peso_pdf": 518060,
+  "parole_foto": 0.8378995433789954,
+  "parole_pdf": 0.8949771689497716
+ },
+ {
+  "foto": "rect_81.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "grigio",
+  "peso_foto": 221740,
+  "peso_pdf": 707721,
+  "parole_foto": 0.9448621553884712,
+  "parole_pdf": 0.9649122807017544
+ },
+ {
+  "foto": "rect_82.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 178104,
+  "peso_pdf": 431029,
+  "parole_foto": 0.9051724137931034,
+  "parole_pdf": 0.8922413793103449
+ },
+ {
+  "foto": "rect_83.jpg",
+  "codice": 0,
+  "prospettiva": "corretta",
+  "modalita": "colore",
+  "peso_foto": 191032,
+  "peso_pdf": 664841,
+  "parole_foto": 0.8513931888544891,
+  "parole_pdf": 0.9442724458204335
+ },
+ {
+  "foto": "rect_84.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 150095,
+  "peso_pdf": 260023,
+  "parole_foto": 0.7627906976744186,
+  "parole_pdf": 0.8744186046511628
+ },
+ {
+  "foto": "rect_85.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 197121,
+  "peso_pdf": 363614,
+  "parole_foto": 0.9324324324324325,
+  "parole_pdf": 0.9695945945945946
+ },
+ {
+  "foto": "rect_86.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 172658,
+  "peso_pdf": 339242,
+  "parole_foto": 0.9662162162162162,
+  "parole_pdf": 0.9797297297297297
+ },
+ {
+  "foto": "rect_87.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 246364,
+  "peso_pdf": 595664,
+  "parole_foto": 0.8605664488017429,
+  "parole_pdf": 0.9215686274509803
+ },
+ {
+  "foto": "rect_9.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 50211,
+  "peso_pdf": 260077,
+  "parole_foto": 0.0136986301369863,
+  "parole_pdf": 0.0136986301369863
+ }
+]

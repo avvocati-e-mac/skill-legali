@@ -1,0 +1,222 @@
+[
+ {
+  "foto": "00.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 792830,
+  "peso_pdf": 139055,
+  "cc_ecc": "[[ 9.02217269e-01  1.67992655e-02  1.12354088e+01]\n [-7.58091137e-02  9.80168581e-01  1.76458817e+01]\n [-1.85040510e-04  5.36035877e-05  1.00000000e+00]]",
+  "pixel_timbro": 22,
+  "timbro_conservato": 0.0
+ },
+ {
+  "foto": "01.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 1080688,
+  "peso_pdf": 393141,
+  "cc_ecc": "[[ 9.96011257e-01 -2.63401610e-03  5.95060062e+00]\n [ 2.54207198e-03  9.97999609e-01  1.96990352e-02]\n [-4.22251460e-08 -2.60709889e-08  1.00000000e+00]]",
+  "pixel_timbro": 4527,
+  "timbro_conservato": 0.8365363375303733
+ },
+ {
+  "foto": "02.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 889933,
+  "peso_pdf": 139848,
+  "cc_ecc": "[[ 9.99490321e-01 -1.42494086e-04  8.92013535e-02]\n [-7.63549979e-05  9.99703705e-01  2.10323080e-01]\n [-9.23187784e-08 -1.69313637e-07  1.00000000e+00]]",
+  "pixel_timbro": 10,
+  "timbro_conservato": 0.0
+ },
+ {
+  "foto": "03.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 853372,
+  "peso_pdf": 179268,
+  "cc_ecc": "[[ 9.96001601e-01 -2.77865073e-03  5.96068287e+00]\n [ 2.63055880e-03  9.97572541e-01  7.71211311e-02]\n [-1.01240003e-08 -2.30611917e-07  1.00000000e+00]]",
+  "pixel_timbro": 4325,
+  "timbro_conservato": 0.9026589595375722
+ },
+ {
+  "foto": "04.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 944059,
+  "peso_pdf": 261610,
+  "cc_ecc": "[[ 1.07537496e+00  5.35563529e-02 -5.86632957e+01]\n [ 1.57385711e-02  7.05747962e-01  3.17632637e+01]\n [ 2.37029963e-05  3.84979503e-05  1.00000000e+00]]",
+  "pixel_timbro": 2331,
+  "timbro_conservato": 0.0
+ },
+ {
+  "foto": "05.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 1058431,
+  "peso_pdf": 374999,
+  "cc_ecc": "[[ 9.92547154e-01 -5.27356984e-03  1.19723959e+01]\n [ 5.12181129e-03  9.96105313e-01  1.34508014e-01]\n [-7.09669479e-08 -8.12692704e-08  1.00000000e+00]]",
+  "pixel_timbro": 6240,
+  "timbro_conservato": 0.8581730769230769
+ },
+ {
+  "foto": "06.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 993275,
+  "peso_pdf": 322081,
+  "cc_ecc": "[[ 9.91127133e-01 -6.17051823e-03  1.39797764e+01]\n [ 6.03313278e-03  9.95343149e-01  1.63912565e-01]\n [-2.71505272e-08 -1.20484486e-07  1.00000000e+00]]",
+  "pixel_timbro": 11002,
+  "timbro_conservato": 0.9168333030358117
+ },
+ {
+  "foto": "07.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 912590,
+  "peso_pdf": 232457,
+  "cc_ecc": "[[ 9.92583454e-01 -5.29947784e-03  1.19305468e+01]\n [ 5.16419904e-03  9.96066153e-01  5.54445162e-02]\n [-7.18424218e-08 -1.12259436e-07  1.00000000e+00]]",
+  "pixel_timbro": 6065,
+  "timbro_conservato": 0.8275350370981038
+ },
+ {
+  "foto": "08.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 1096774,
+  "peso_pdf": 403330,
+  "cc_ecc": "[[ 1.56776154e+00  1.92775086e-01 -4.14442078e+02]\n [ 9.75933447e-02  8.96094680e-01 -3.07271099e+01]\n [ 1.67290505e-04  2.01921575e-04  1.00000000e+00]]",
+  "pixel_timbro": 8474,
+  "timbro_conservato": 0.12473448194477224
+ },
+ {
+  "foto": "09.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 1046544,
+  "peso_pdf": 357096,
+  "cc_ecc": "[[ 9.95003164e-01 -3.52685200e-03  7.97842789e+00]\n [ 3.41496686e-03  9.97234583e-01  4.82214391e-02]\n [-5.06155295e-08 -5.35399529e-08  1.00000000e+00]]",
+  "pixel_timbro": 6844,
+  "timbro_conservato": 0.8655756867329047
+ },
+ {
+  "foto": "10.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 847311,
+  "peso_pdf": 108606,
+  "cc_ecc": "[[ 9.92839515e-01 -5.36889303e-03  1.20836239e+01]\n [ 5.14813187e-03  9.95758057e-01  2.20801443e-01]\n [-1.23100591e-07 -1.87133551e-07  1.00000000e+00]]",
+  "pixel_timbro": 209,
+  "timbro_conservato": 0.0
+ },
+ {
+  "foto": "11.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 986424,
+  "peso_pdf": 306029,
+  "cc_ecc": "[[ 9.95009601e-01 -3.54738184e-03  7.98409319e+00]\n [ 3.45351617e-03  9.97173250e-01  5.17377630e-02]\n [-2.24693206e-08 -8.81493492e-08  1.00000000e+00]]",
+  "pixel_timbro": 6406,
+  "timbro_conservato": 0.8872931626600062
+ },
+ {
+  "foto": "12.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 965034,
+  "peso_pdf": 290349,
+  "cc_ecc": "[[ 9.93586242e-01 -4.42490960e-03  9.96899414e+00]\n [ 4.41228831e-03  9.96711850e-01  1.26273185e-01]\n [ 2.99948582e-08 -1.32971721e-07  1.00000000e+00]]",
+  "pixel_timbro": 3533,
+  "timbro_conservato": 0.7234644777809227
+ },
+ {
+  "foto": "13.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "grigio",
+  "peso_foto": 1121092,
+  "peso_pdf": 288056,
+  "cc_ecc": "[[ 9.93583560e-01 -4.41025011e-03  1.00649748e+01]\n [ 4.30554012e-03  9.96502221e-01  1.74642622e-01]\n [-2.43666189e-08 -7.83751517e-08  1.00000000e+00]]",
+  "pixel_timbro": 5234,
+  "timbro_conservato": 0.0
+ },
+ {
+  "foto": "14.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 1109885,
+  "peso_pdf": 407035,
+  "cc_ecc": "[[ 9.90159452e-01 -6.97834743e-03  1.59126034e+01]\n [ 6.86868327e-03  9.94740367e-01  1.22345015e-01]\n [-5.23455554e-08 -8.64558487e-08  1.00000000e+00]]",
+  "pixel_timbro": 6717,
+  "timbro_conservato": 0.9519130564239988
+ },
+ {
+  "foto": "15.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 939358,
+  "peso_pdf": 268475,
+  "cc_ecc": "[[ 1.14541197e+00  5.37090674e-02 -9.89566040e+01]\n [-4.18585747e-01  7.60369480e-01  5.43915588e+02]\n [ 5.57900275e-05  2.29903271e-05  1.00000000e+00]]",
+  "pixel_timbro": 9316,
+  "timbro_conservato": 0.0
+ },
+ {
+  "foto": "16.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 1011063,
+  "peso_pdf": 335406,
+  "cc_ecc": "[[ 9.93517220e-01 -4.43622563e-03  1.00241766e+01]\n [ 4.27673198e-03  9.96755421e-01  1.53150603e-01]\n [-4.15372448e-08 -9.92161233e-08  1.00000000e+00]]",
+  "pixel_timbro": 9805,
+  "timbro_conservato": 0.8728199898011219
+ },
+ {
+  "foto": "17.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 1117719,
+  "peso_pdf": 422560,
+  "cc_ecc": "[[ 9.96020138e-01 -2.62454152e-03  5.93802547e+00]\n [ 2.55249976e-03  9.98014688e-01 -4.78324015e-03]\n [-3.54333913e-08 -1.86355678e-08  1.00000000e+00]]",
+  "pixel_timbro": 20692,
+  "timbro_conservato": 0.8217185385656293
+ },
+ {
+  "foto": "18.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 893008,
+  "peso_pdf": 226660,
+  "cc_ecc": "[[ 8.33493233e-01 -1.99883804e-02  3.07691536e+01]\n [-7.10852519e-02  8.59352410e-01  4.20364113e+01]\n [-1.93942062e-04 -7.01948738e-05  1.00000000e+00]]",
+  "pixel_timbro": 3726,
+  "timbro_conservato": 0.29495437466451957
+ },
+ {
+  "foto": "19.jpg",
+  "codice": 0,
+  "prospettiva": "non trovata",
+  "modalita": "colore",
+  "peso_foto": 989356,
+  "peso_pdf": 310287,
+  "cc_ecc": "[[ 9.95048881e-01 -3.59014655e-03  7.99865818e+00]\n [ 3.57573689e-03  9.97019351e-01  1.15521684e-01]\n [ 6.05570634e-08 -1.62073349e-07  1.00000000e+00]]",
+  "pixel_timbro": 3748,
+  "timbro_conservato": 0.7577374599786553
+ }
+]

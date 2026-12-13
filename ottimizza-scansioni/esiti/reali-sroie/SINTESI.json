@@ -1,0 +1,26 @@
+{
+ "foto": 100,
+ "codice_0": 100,
+ "foglio_ritagliato": 42,
+ "peso_foto_MB": 25.7,
+ "peso_pdf_MB": 26.4,
+ "modalita": {
+  "grigio": 76,
+  "colore": 11,
+  "bn": 13
+ },
+ "date": {
+  "letto_foto": 80,
+  "letto_pdf": 86,
+  "su": 100,
+  "perso": 1,
+  "guadagnato": 7
+ },
+ "total": {
+  "letto_foto": 87,
+  "letto_pdf": 85,
+  "su": 100,
+  "perso": 8,
+  "guadagnato": 6
+ }
+}
