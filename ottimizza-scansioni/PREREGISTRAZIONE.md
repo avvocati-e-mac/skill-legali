@@ -62,3 +62,32 @@ Per ogni test si genera un foglio **prima | dopo | verità** con le metriche sop
 Il test numerico non sostituisce lo sguardo: un foglio che mostra un difetto evidente
 (timbro sparito, testo tagliato, cifra diversa) rende il test **non superato** anche con le
 metriche in soglia. Chi guarda i fogli e con quale esito si annota in `TEST-REPORT.md`.
+
+## Emendamento 1 — 13 dicembre 2026, dopo l'esecuzione 1 e prima dell'esecuzione 2
+
+**Esecuzione 1** (pagine di prova con scarto dei semi 7919, mai usate per la taratura):
+17 superati e 3 non superati su 20. Esiti integrali in `esiti/esecuzione-1/INDICE.md`.
+
+- **5, colore conservato**: ΔE00 14,3 > 12. Cause trovate sulle pagine di taratura (scarto 0):
+  sottocampionamento del colore nel JPEG (4:2:0) e punto di bianco che schiariva anche gli
+  inchiostri.
+- **17, fine a fine**: un codice con caratteri confondibili (`B6l-116-8B`) letto male
+  nell'uscita, esatto sulla verità. Sulle pagine di taratura nessuna risoluzione (200–300 dpi)
+  lo corregge: è un limite dell'OCR, non una regolazione mancante.
+- **18, ingrandimento**: `--oversample` peggiorava l'OCR (CER 0,262 contro 0,206; più token
+  sbagliati). L'ipotesi «l'oversample aiuta il testo piccolo» è **smentita**.
+
+**Modifiche alla pipeline** (decise sulle pagine di taratura, non su quelle dell'esecuzione 1):
+
+1. JPEG a colori senza sottocampionamento (4:4:4).
+2. Punto di bianco «a ginocchio»: i toni sotto 200 restano invariati.
+3. Profilo `deposito`: colore a 250 dpi, qualità 75 (prima 200 dpi, qualità 80).
+4. Oversample automatico tolto. Avviso nel riepilogo quando i caratteri sono molto piccoli.
+5. Il file `.log` nasce solo se c'è qualcosa da scrivere.
+
+**Modifica dei test**: il test 18 non misura più un oversample che la pipeline non usa.
+Verifica che non venga usato, che compaia l'avviso sul testo piccolo e che l'andata e ritorno
+Lanczos resti con SSIM ≥ 0,98. Le altre soglie restano **invariate**.
+
+**Esecuzione 2**: su pagine nuove, con scarto dei semi **104729**, mai viste prima. Se un test
+fallisce, resta fallito e si dichiara.

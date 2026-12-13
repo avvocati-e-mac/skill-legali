@@ -42,8 +42,8 @@ LATO_LUNGO_A4_MM = 297.0
 # Profili di elaborazione. I valori sono spiegati in references/profili-e-parametri.md.
 PROFILI = {
     "deposito": {
-        "dpi": {"bn": 300, "grigio": 200, "colore": 200},
-        "qualita_jpeg": {"grigio": 80, "colore": 80},
+        "dpi": {"bn": 300, "grigio": 200, "colore": 250},
+        "qualita_jpeg": {"grigio": 80, "colore": 75},
         "correggi_luce": True,
         "modalita_fissa": None,
     },
@@ -432,8 +432,12 @@ def correggi_luce(bgr, m):
     sfondo = cv2.medianBlur(sfondo, 7)
     sfondo = cv2.GaussianBlur(sfondo, (0, 0), 1)
     sfondo = cv2.resize(sfondo, (w, h), interpolation=cv2.INTER_CUBIC).astype(np.float32)
-    # Punto di bianco al 92%: la carta torna bianca, i tratti deboli restano
-    Ln = np.clip(L.astype(np.float32) / np.maximum(sfondo, 1.0) * 255.0 / 0.92, 0, 255).astype(np.uint8)
+    Ln = L.astype(np.float32) / np.maximum(sfondo, 1.0) * 255.0
+    # Punto di bianco «a ginocchio»: sotto 200 i toni restano invariati (inchiostri,
+    # timbri, matita); fra 200 e 235 vengono stirati fino al bianco della carta.
+    ginocchio, bianco = 200.0, 235.0
+    Ln = np.where(Ln < ginocchio, Ln, ginocchio + (Ln - ginocchio) * (255.0 - ginocchio) / (bianco - ginocchio))
+    Ln = np.clip(Ln, 0, 255).astype(np.uint8)
     a0, b0 = _tinta_carta(lab, np)
     a = np.clip(lab[..., 1].astype(np.float32) - (a0 - 128.0), 0, 255).astype(np.uint8)
     b = np.clip(lab[..., 2].astype(np.float32) - (b0 - 128.0), 0, 255).astype(np.uint8)
@@ -491,35 +495,6 @@ def classifica_pagina(bgr, m) -> str:
             mis["quota_colore"] > s["quota_timbro"] and mis["picco_croma"] > s["picco_croma"]):
         return "colore"
     if mis["quota_grigi"] > s["quota_grigi"]:
-        return "grigio"
-    return "bn"
-
-
-def _classifica_pagina_vecchia(bgr, m) -> str:
-    np, cv2 = m["numpy"], m["cv2"]
-    h, w = bgr.shape[:2]
-    scala = 1240.0 / max(1, min(h, w))
-    if scala < 1:
-        bgr = cv2.resize(bgr, (int(w * scala), int(h * scala)), interpolation=cv2.INTER_AREA)
-    # Esclude una cornice del 4%: ai bordi restano spesso lembi dello sfondo (tavolo, dita).
-    hh, ww = bgr.shape[:2]
-    my, mx = int(hh * 0.04), int(ww * 0.04)
-    bgr = bgr[my:hh - my, mx:ww - mx]
-    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
-    maschera, croma = maschera_colore(lab, np, cv2)
-    quota = float((maschera > 0).mean())
-    picco = float(np.percentile(croma[maschera > 0], 99)) if maschera.any() else 0.0
-    if quota > 0.002 or (quota > 0.0002 and picco > 28):
-        return "colore"
-    L = lab[..., 0]
-    scuri = (L < 110).astype(np.uint8)
-    medi = ((L >= 110) & (L < 215)).astype(np.uint8)
-    vicino_scuro = cv2.dilate(scuri, np.ones((5, 5), np.uint8))
-    isolati = medi & (1 - vicino_scuro)
-    # Conta solo tratti grigi di una certa estensione (matita, foto): il rumore è puntiforme.
-    n, _, stats, _ = cv2.connectedComponentsWithStats(isolati, connectivity=8)
-    estesi = int(stats[1:, cv2.CC_STAT_AREA][stats[1:, cv2.CC_STAT_AREA] >= 25].sum()) if n > 1 else 0
-    if estesi / float(L.size) > 0.0001:
         return "grigio"
     return "bn"
 
@@ -615,10 +590,10 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     modalita = modalita_forzata or profilo["modalita_fissa"] or classifica_pagina(provvisoria, m)
     dpi = int(profilo["dpi"][modalita])
     scala = dpi / dpi_origine
-    if scala > 2.0:
-        avvisi.append("risoluzione molto bassa: ingrandimento limitato a 2x, conviene rifare la foto")
-        scala = 2.0
-        dpi = int(round(dpi_origine * 2.0))
+    if scala > 3.0:
+        avvisi.append("risoluzione molto bassa: ingrandimento limitato a 3x, conviene rifare la foto")
+        scala = 3.0
+        dpi = int(round(dpi_origine * 3.0))
 
     # 4. Una sola ricampionatura: prospettiva + rotazione + scala composte
     lw, lh = larghezza * scala, altezza * scala
@@ -657,8 +632,10 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         formato = "jpeg"
     else:
         rgb = cv2.cvtColor(risultato, cv2.COLOR_BGR2RGB)
+        # Nessun sottocampionamento del colore (4:4:4): le linee sottili di timbri e
+        # firme non perdono il loro colore.
         Image.fromarray(rgb).save(buffer, format="JPEG", quality=profilo["qualita_jpeg"]["colore"],
-                                  dpi=(dpi, dpi), optimize=True)
+                                  dpi=(dpi, dpi), optimize=True, subsampling=0)
         formato = "jpeg"
     return PaginaElaborata(buffer.getvalue(), formato, modalita, dpi, rw, rh, stato_prospettiva,
                            round(angolo, 2), altezza_caratteri(grigio, m), avvisi)
@@ -855,8 +832,11 @@ def esegui(argv=None) -> int:
     if os.path.lexists(rapporto_path):
         raise ErroreUtente("il file del rapporto esiste già: scegli un altro nome", 4)
 
-    logging.basicConfig(filename=str(uscita.with_suffix(".log")), level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s")
+    # Il file di log nasce solo se c'è qualcosa da scrivere (delay=True)
+    gestore = logging.FileHandler(str(uscita.with_suffix(".log")), encoding="utf-8", delay=True)
+    gestore.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(gestore)
+    log.setLevel(logging.INFO)
     impronte_prima = {str(i): sha256_file(f) for i, f in enumerate(file, start=1)}
     peso_ingresso = sum(f.stat().st_size for f in file)
 
@@ -883,15 +863,10 @@ def esegui(argv=None) -> int:
         assembla_pdf(elaborate, provvisorio, m)
         ocr_fatto, avviso_ocr = False, ""
         if not args.senza_ocr:
-            altezze = [p.altezza_caratteri_px for p in elaborate if p.altezza_caratteri_px]
-            oversample = None
-            if altezze:
-                minima = min(altezze)
-                dpi_min = min(p.dpi for p in elaborate)
-                if minima < 20:
-                    oversample = min(600, int(math.ceil(dpi_min * 24 / minima / 50.0) * 50))
+            # Nessun --oversample: nella prova del 13/12/2026 non ha migliorato in modo
+            # costante l'OCR del testo piccolo e ha aumentato i codici letti male.
             con_ocr = Path(tmp) / "con-ocr.pdf"
-            ocr_fatto, avviso_ocr = applica_ocr(provvisorio, con_ocr, oversample)
+            ocr_fatto, avviso_ocr = applica_ocr(provvisorio, con_ocr, None)
             if ocr_fatto:
                 provvisorio = con_ocr
         shutil.copyfile(provvisorio, uscita)
@@ -948,6 +923,8 @@ def esegui(argv=None) -> int:
         avvisi_pagina = list(e.avvisi)
         if ocr_fatto and caratteri[i - 1] < 20:
             avvisi_pagina.append("poco o nessun testo riconosciuto")
+        if e.altezza_caratteri_px and e.altezza_caratteri_px < 16 * e.dpi / 300:
+            avvisi_pagina.append("caratteri molto piccoli: il testo ricercabile può contenere errori")
         avvisi_pagina = [a for a in avvisi_pagina if a != "dimensione reale stimata come A4"]
         if avvisi_pagina:
             print(f"Avviso pagina {i}: " + "; ".join(avvisi_pagina))
