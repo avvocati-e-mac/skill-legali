@@ -571,3 +571,41 @@ class TestRedTeam2(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(MANCA, f"dipendenze mancanti: {MANCA}")
+class TestFinestra(unittest.TestCase):
+    """La finestra (app.py) costruisce un comando valido di ottimizza.py e non altro."""
+
+    def test_comando_per_ogni_profilo_e_rito_accettato(self):
+        import app
+        for profilo, _ in app.PROFILI:
+            for modalita, _ in app.MODALITA:
+                argv = app.comando(["a.png"], profilo, "civile", modalita, anteprima=False, senza_ritaglio=True)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    args = ottimizza._analizza_argomenti(argv[2:])
+                self.assertEqual(args.profilo, profilo)
+                if profilo != "deposito":
+                    self.assertEqual(args.modalita, "auto", (profilo, modalita))
+                if profilo == "conserva":
+                    self.assertFalse(args.senza_ritaglio)
+        self.assertEqual({k for k, _ in app.PROFILI}, set(ottimizza.PROFILI))
+        self.assertEqual({k for k, _ in app.RITI}, set(ottimizza.RITI))
+        with self.assertRaises(ValueError):
+            app.comando([])
+
+    def test_ordine_naturale_dei_file_scelti(self):
+        import app
+        nomi = ["/x/pag10.jpg", "/x/pag2.jpg", "/x/Pag1.jpg"]
+        self.assertEqual(sorted(nomi, key=app.ordine_naturale), ["/x/Pag1.jpg", "/x/pag2.jpg", "/x/pag10.jpg"])
+
+    def test_comando_della_finestra_produce_il_pdf(self):
+        import app
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            png = _pagina(Path(t))
+            argv = app.comando([str(png)], "deposito", "civile", "auto", anteprima=False, senza_ocr=True)
+            r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=300)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertTrue(png.with_name(png.stem + ".ottimizzato.pdf").exists())
+            self.assertNotIn(NOME_SENSIBILE, r.stdout + r.stderr)
