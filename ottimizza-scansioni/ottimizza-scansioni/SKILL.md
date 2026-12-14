@@ -157,6 +157,9 @@ nativo); 4 file d'uscita già esistente; 5 componenti mancanti; 1 errore interno
 
 ## Programma autonomo: la finestra
 
+Guida per l'utente (come si usa e perché si installa con la skill): `references/guida-app.md`.
+Quando l'utente chiede come funziona l'app, rimandalo a quella guida invece di riassumerla.
+
 Lo stesso programma si usa anche senza assistente, da una finestra: si scelgono
 i file, il profilo e il rito, poi «Ottimizza». Il riepilogo compare nella
 finestra e resta sul computer. Proponilo a fine lavoro, o quando l'utente chiede

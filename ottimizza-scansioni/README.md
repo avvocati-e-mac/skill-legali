@@ -41,6 +41,8 @@ Consiglio pratico: usa **nomi di file neutri** (per esempio `doc1.jpg`), perché
 
 ## Usarla come programma, senza assistente
 
+La guida completa all'app, con il motivo per cui si installa insieme alla skill, è in [`ottimizza-scansioni/references/guida-app.md`](ottimizza-scansioni/references/guida-app.md).
+
 Dopo la prima installazione puoi chiedere all'assistente di **creare un collegamento sulla Scrivania** («Ottimizza scansioni»). Con un doppio clic si apre una finestra (su Linux, al primo avvio, può servire un clic destro sull'icona e «Consenti l'avvio»; se la Scrivania non mostra icone, apri il collegamento dalla cartella Scrivania):
 
 1. **Aggiungi file…** oppure **Aggiungi cartella…**: le pagine seguono l'ordine dell'elenco;
