@@ -187,7 +187,8 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
     w, h = img.size
     radice = tk.Tk()
     radice.title(titolo)
-    schermo_w, schermo_h = radice.winfo_screenwidth() * 0.9, radice.winfo_screenheight() * 0.85
+    # Spazio per le istruzioni in alto e i pulsanti in basso.
+    schermo_w, schermo_h = radice.winfo_screenwidth() * 0.9, radice.winfo_screenheight() * 0.72
     s = min(schermo_w / w, schermo_h / h, 1.0)
     # Cornice grigia intorno alla foto: gli angoli si possono portare anche fuori,
     # quando il foglio esce dall'inquadratura (la parte mancante diventerà bianca).
@@ -196,12 +197,17 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
     vista = img.resize((max(1, int(w * s)), max(1, int(h * s))))
     bordo = int(ottimizza.MARGINE_ANGOLI * 0.9 * max(vista.width, vista.height))
     foto_tk = ImageTk.PhotoImage(vista)
+    # Prova reale: i comandi (Invio, Esc) scritti in piccolo in fondo non si notavano.
+    tk.Label(radice, text="Trascina i 4 cerchi sugli angoli del foglio", font=("Helvetica", 18, "bold")
+             ).pack(pady=(10, 0))
+    tk.Label(radice, text="Se il foglio esce dalla foto, porta i cerchi nella cornice grigia: "
+                          "la parte mancante diventerà bianca.", font=("Helvetica", 13)).pack(pady=(2, 8))
     tela = tk.Canvas(radice, width=vista.width + 2 * bordo, height=vista.height + 2 * bordo,
                      highlightthickness=0, background="#606060")
     tela.pack()
     tela.create_image(bordo, bordo, anchor="nw", image=foto_tk)
-    tk.Label(radice, text="Trascina i 4 cerchi sugli angoli del foglio, anche nella cornice grigia se il "
-                          "foglio esce dalla foto. Invio = salva, Esc = salta.").pack()
+    comandi = tk.Frame(radice)
+    comandi.pack(pady=10)
     # Si riparte dagli angoli già salvati, se ci sono: così si vede il ritaglio in uso.
     partenza = iniziali if iniziali is not None else _proposta(np.array(img))
     punti = [[x * s + bordo, y * s + bordo] for x, y in partenza]
@@ -213,7 +219,8 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
         piatti = [c for p in punti for c in p]
         tela.create_polygon(*piatti, outline="#00c000", fill="", width=2, tags="segno")
         for x, y in punti:
-            tela.create_oval(x - 9, y - 9, x + 9, y + 9, outline="red", width=3, tags="segno")
+            tela.create_oval(x - 14, y - 14, x + 14, y + 14, outline="red", fill="yellow", width=4,
+                             tags="segno")
 
     def premi(ev):
         d = [((x - ev.x) ** 2 + (y - ev.y) ** 2) for x, y in punti]
@@ -233,6 +240,11 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
     tela.bind("<Button-1>", premi)
     tela.bind("<B1-Motion>", trascina)
     tela.bind("<ButtonRelease-1>", lambda ev: attivo.update(i=None))
+    tk.Button(comandi, text="Salva gli angoli  (Invio)", font=("Helvetica", 15, "bold"),
+              command=lambda: fine(True), padx=14, pady=6).pack(side="left", padx=10)
+    tk.Button(comandi, text="Salta questa pagina  (Esc)", font=("Helvetica", 15),
+              command=lambda: fine(False), padx=14, pady=6).pack(side="left", padx=10)
+    radice.protocol("WM_DELETE_WINDOW", lambda: fine(False))   # chiudere la finestra = saltare
     radice.bind("<Return>", lambda ev: fine(True))
     radice.bind("<Escape>", lambda ev: fine(False))
     disegna()

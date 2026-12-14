@@ -305,7 +305,9 @@ def avvia() -> int:
         trovato, pagine = risultato_attuale(previsione["risultati"], previsione["richiesta"])
         if trovato:
             analizza.configure(text=testo_pulsante_analizza(pagine, ritmo[0]))
-        finestra.after(300, controlla_previsione)
+        # Il file degli angoli può essere tolto anche dal Finder: il pulsante si aggiorna da sé.
+        aggiorna_togli()
+        finestra.after(1000, controlla_previsione)
 
     def aggiorna_elenco():
         elenco.delete(0, "end")
@@ -447,7 +449,6 @@ def avvia() -> int:
                         stato.configure(text="Angoli registrati: ora premi Ottimizza (senza «Non ritagliare»).")
                     elif in_analisi[0]:
                         mancanti = pagine_senza_foglio("".join(testo_lavoro))
-                        foto_dichiarate = cerca_bordi.get()   # prima che i consigli la cambino
                         c = consigli_senza_pagine_a_colori(consigli_da_riepilogo("".join(testo_lavoro)),
                                                            campo_colore.get())
                         colore, bordi, msg = scelte_da_consigli(c, profilo(), senza_ritaglio.get())
@@ -457,7 +458,9 @@ def avvia() -> int:
                         if bordi is not None:
                             cerca_bordi.set(bordi)
                         stato.configure(text=msg)
-                        if foto_dichiarate and mancanti and mancanti[0] > 0 \
+                        # Si chiede sempre: il programma non sa se il PDF contiene foto, e la
+                        # casella «contiene foto» si dimentica facilmente (prova reale).
+                        if mancanti and mancanti[0] > 0 \
                                 and profilo() != "conserva" and not senza_ritaglio.get():
                             finestra.after(100, lambda n=mancanti: proponi_angoli(*n))
                     else:
@@ -585,8 +588,9 @@ def avvia() -> int:
             return
         if messagebox.askyesno(
                 "Foglio non trovato",
-                f"Il foglio non è stato trovato in {non_trovate} pagine su {totale}: senza correzione "
-                "restano storte o con il tavolo ai bordi.\n\nVuoi indicare gli angoli a mano?",
+                f"Il foglio non è stato trovato in {non_trovate} pagine su {totale}.\n\nSe sono foto "
+                "(telefono, WhatsApp) con il foglio storto o il tavolo ai bordi, puoi indicare gli "
+                "angoli a mano. Se è una scansione normale, rispondi No.\n\nVuoi indicare gli angoli ora?",
                 parent=finestra):
             indica_angoli()
 
