@@ -172,6 +172,15 @@ def testo_rimanente(secondi: float) -> str:
     return f"circa {s // 60} min {s % 60:02d} s rimanenti"
 
 
+def pagine_senza_foglio(testo: str) -> tuple[int, int] | None:
+    """Dall'analisi: (pagine in cui il foglio non è stato trovato, pagine provate), o None."""
+    m = re.search(r"Bordi del foglio trovati \(pagine senza angoli a mano\): (\d+) su (\d+)", testo)
+    if not m:
+        return None
+    trovate, provate = int(m.group(1)), int(m.group(2))
+    return provate - trovate, provate
+
+
 def consigli_da_riepilogo(testo: str) -> dict:
     """Dalla riga «Opzioni consigliate: ...» dell'analisi, le scelte da precompilare."""
     for riga in testo.splitlines():
@@ -437,6 +446,8 @@ def avvia() -> int:
                     elif in_analisi[0] == "angoli":
                         stato.configure(text="Angoli registrati: ora premi Ottimizza (senza «Non ritagliare»).")
                     elif in_analisi[0]:
+                        mancanti = pagine_senza_foglio("".join(testo_lavoro))
+                        foto_dichiarate = cerca_bordi.get()   # prima che i consigli la cambino
                         c = consigli_senza_pagine_a_colori(consigli_da_riepilogo("".join(testo_lavoro)),
                                                            campo_colore.get())
                         colore, bordi, msg = scelte_da_consigli(c, profilo(), senza_ritaglio.get())
@@ -446,6 +457,9 @@ def avvia() -> int:
                         if bordi is not None:
                             cerca_bordi.set(bordi)
                         stato.configure(text=msg)
+                        if foto_dichiarate and mancanti and mancanti[0] > 0 \
+                                and profilo() != "conserva" and not senza_ritaglio.get():
+                            finestra.after(100, lambda n=mancanti: proponi_angoli(*n))
                     else:
                         stato.configure(text="Fatto.")
                         scrivi("\nCompletato.\n")
@@ -564,6 +578,17 @@ def avvia() -> int:
 
     pulsante.configure(command=ottimizza)
     angoli.configure(command=indica_angoli)
+
+    def proponi_angoli(non_trovate: int, totale: int):
+        # Prova reale: il foglio non veniva trovato e l'utente non sapeva che fare.
+        if occupato():
+            return
+        if messagebox.askyesno(
+                "Foglio non trovato",
+                f"Il foglio non è stato trovato in {non_trovate} pagine su {totale}: senza correzione "
+                "restano storte o con il tavolo ai bordi.\n\nVuoi indicare gli angoli a mano?",
+                parent=finestra):
+            indica_angoli()
 
     def aggiorna_togli():
         togli.configure(state="normal" if file_con_angoli(list(scelti)) and not occupato() else "disabled")

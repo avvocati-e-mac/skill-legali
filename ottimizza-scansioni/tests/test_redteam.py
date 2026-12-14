@@ -900,6 +900,29 @@ class TestFinestra(unittest.TestCase):
             rotto.write_bytes(b"non un pdf")
             self.assertIsNone(app.conta_pagine_rapido([str(rotto)]))
 
+    def test_metodo_peso_e_domanda_angoli(self):
+        """Prove reali: merito di DocAligner attribuito agli angoli a mano; 18 MB consigliati
+        per un originale di 14,7; foglio non trovato senza proposta degli angoli a mano."""
+        import app
+        self.assertEqual(ottimizza.riga_metodi(["a mano"] * 5 + [""]),
+                         "Foglio raddrizzato con (pagine): angoli a mano 5; nessuna correzione 1.")
+        self.assertEqual(ottimizza.riga_metodi(["docaligner", "automatico"]),
+                         "Foglio raddrizzato con (pagine): ricerca automatica 1; DocAligner 1.")
+        self.assertIsNone(ottimizza.riga_metodi([]))
+        self.assertEqual(app.pagine_senza_foglio(
+            "Bordi del foglio trovati (pagine senza angoli a mano): 0 su 6 pagine. Se il foglio"), (6, 6))
+        self.assertIsNone(app.pagine_senza_foglio("Angoli indicati a mano: 6 su 6 pagine"))
+        a = {"pagine": 1, "provate": 1, "peso_originale": 1_000_000, "scelte_auto": ["colore"],
+             "stime": {"auto": 3_000_000, "bn": 100_000, "grigio": 2_000_000, "colore": 3_000_000},
+             "da_guardare": ["1 (colore)"], "pdf_provati": 1, "pdf_con_bordi": 0,
+             "con_angoli_a_mano": 0, "tutte_a_rischio": True, "peso_consigliato": 2_000_000,
+             "consigli": ["--modalita", "grigio"], "metodi_foglio": [""]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ottimizza.stampa_analisi(a)
+        self.assertIn("non pesa meno dell'originale", out.getvalue())
+        self.assertIn("nessuna correzione 1", out.getvalue())
+
     def test_conto_alla_rovescia_dell_analisi(self):
         import app
         self.assertEqual(app.tempo_rimanente(20.0, 5, 30), 100.0)

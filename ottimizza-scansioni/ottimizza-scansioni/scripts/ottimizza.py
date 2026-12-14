@@ -856,6 +856,7 @@ class PaginaElaborata:
     altezza_caratteri_px: float | None   # nella foto d'origine, in pixel
     avvisi: list[str] = field(default_factory=list)
     violazione: str | None = None        # requisito del deposito non rispettato
+    metodo_foglio: str = ""              # "a mano" | "automatico" | "docaligner" | "" (nessuno)
 
 
 def _dpi_stimati(pagina: PaginaGrezza, larghezza_px: float, altezza_px: float, avvisi: list[str]) -> float:
@@ -892,6 +893,7 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
 
     # 1. Prospettiva (solo per le foto; le scansioni sono già piane)
     stato_prospettiva = "non richiesta"
+    metodo_foglio = ""
     violazione = None
     M = np.eye(3, dtype=np.float64)
     larghezza, altezza = float(w), float(h)
@@ -924,6 +926,8 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
                             dtype=np.float32)
             M = cv2.getPerspectiveTransform(q.astype(np.float32), dest).astype(np.float64)
             stato_prospettiva = "manuale" if manuali is not None else "corretta"
+            metodo_foglio = "a mano" if manuali is not None else \
+                ("docaligner" if trovata.get("metodo") == "docaligner" else "automatico")
         else:
             stato_prospettiva = "non trovata"
             if pagina.origine == "pdf-foto":
@@ -1041,7 +1045,7 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     # che limita davvero la leggibilità e l'OCR.
     altezza_origine = altezza / scala if altezza else None
     return PaginaElaborata(buffer.getvalue(), formato, modalita, dpi, rw, rh, stato_prospettiva,
-                           round(angolo, 2), altezza_origine, avvisi, violazione)
+                           round(angolo, 2), altezza_origine, avvisi, violazione, metodo_foglio)
 
 
 # ---------------------------------------------------------------------------
@@ -1468,6 +1472,7 @@ def analizza(file: list[Path], m) -> dict:
     da_guardare: list[str] = []
     pagine_prudenti: list[int] = []
     misto = 0
+    metodi: list[str] = []
     indice = 0
     for g in itera_pagine(file, m, set(campione)):
         # Indice a parte: zip ed enumerate tratterrebbero la pagina precedente nella loro tupla
@@ -1477,6 +1482,7 @@ def analizza(file: list[Path], m) -> dict:
             g = replace(g, origine="pdf-foto")
         auto = elabora_pagina(g, profilo, m, None)
         scelte_auto.append(auto.modalita)
+        metodi.append(auto.metodo_foglio)
         if auto.modalita != "bn":
             da_guardare.append(f"{numero} ({'colore' if auto.modalita == 'colore' else 'tratti grigi'})")
             pagine_prudenti.append(numero)
@@ -1511,8 +1517,17 @@ def analizza(file: list[Path], m) -> dict:
     return {"pagine": totale, "provate": len(campione), "stime": stime, "scelte_auto": scelte_auto,
             "da_guardare": da_guardare, "pdf_provati": provati, "pdf_con_bordi": bordi,
             "con_angoli_a_mano": manuali, "tutte_a_rischio": tutte_a_rischio,
-            "peso_consigliato": consigliato,
+            "peso_consigliato": consigliato, "metodi_foglio": metodi,
             "peso_originale": sum(f.stat().st_size for f in file), "consigli": consigli}
+
+
+def riga_metodi(metodi: list[str]) -> str | None:
+    """«Foglio raddrizzato con: angoli a mano 6 pagine; …»: quale metodo ha lavorato.
+    Prova reale: si attribuiva a DocAligner un lavoro fatto dagli angoli a mano."""
+    nomi = (("a mano", "angoli a mano"), ("automatico", "ricerca automatica"),
+            ("docaligner", "DocAligner"), ("", "nessuna correzione"))
+    parti = [f"{testo} {metodi.count(k)}" for k, testo in nomi if metodi.count(k)]
+    return ("Foglio raddrizzato con (pagine): " + "; ".join(parti) + ".") if parti else None
 
 
 def stampa_analisi(a: dict) -> None:
@@ -1544,6 +1559,13 @@ def stampa_analisi(a: dict) -> None:
                   + ".")
     if a.get("peso_consigliato") is not None:
         print(f"Peso stimato con le opzioni consigliate: {_mb(a['peso_consigliato'])}.")
+        if a["peso_consigliato"] >= a["peso_originale"]:
+            # Prova reale: si consigliavano 18 MB per un originale di 14,7 MB.
+            print("Attenzione: con queste opzioni il file non pesa meno dell'originale. Se il peso conta, "
+                  "tieni l'originale oppure usa il bianco e nero dopo averlo controllato nell'anteprima.")
+    riga = riga_metodi(a.get("metodi_foglio", []))
+    if riga:
+        print(riga)
     print("Opzioni consigliate: " + (" ".join(a["consigli"]) if a["consigli"] else "nessuna (va bene così)"))
     print("Le stime valgono per il profilo deposito, senza il testo ricercabile, che aggiunge poco.")
 
@@ -1735,7 +1757,8 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         "pagine": [{
             "numero": i, "file": numero_file, "modalita": e.modalita, "dpi": e.dpi,
             "pixel": [e.larghezza_px, e.altezza_px], "formato": e.formato,
-            "prospettiva": e.prospettiva, "inclinazione_gradi": e.inclinazione_gradi,
+            "prospettiva": e.prospettiva, "metodo_foglio": e.metodo_foglio or None,
+            "inclinazione_gradi": e.inclinazione_gradi,
             "byte_immagine": len(e.dati), "caratteri_riconosciuti": caratteri[i - 1] if i - 1 < len(caratteri) else 0,
             "avvisi": e.avvisi,
         } for i, (e, numero_file) in enumerate(zip(elaborate, numeri_file), start=1)],
@@ -1757,6 +1780,9 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         print("Pagine: immagini originali, senza ritagli né ritocchi (profilo conserva).")
     else:
         print(f"Pagine: {conteggio['bn']} bianco e nero, {conteggio['grigio']} grigio, {conteggio['colore']} colore.")
+        riga = riga_metodi([e.metodo_foglio for e in elaborate])
+        if riga:
+            print(riga)
         # Scelta automatica prudente: segni grigi isolati (matita, ma anche macchie di
         # fotocopia) mandano la pagina in grigio. Se è successo a tutte, si suggerisce la prova.
         if (args.modalita == "auto" and not args.modalita_pagina and not profilo["modalita_fissa"]
