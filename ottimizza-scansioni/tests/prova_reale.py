@@ -54,7 +54,10 @@ def parole(testo: str) -> collections.Counter:
 
 
 def numeri(testo: str) -> collections.Counter:
-    return collections.Counter(re.findall(r"\d{3,}", testo))
+    # Importi e date interi (123,45 / 1.234,56 / 12/03/2026): una cifra sbagliata
+    # dopo il separatore conta come errore. Solo token con almeno 3 cifre.
+    token = re.findall(r"\d+(?:[.,/:-]\d+)*", testo)
+    return collections.Counter(t for t in token if sum(c.isdigit() for c in t) >= 3)
 
 
 def ritrovate(rif: collections.Counter, cand: collections.Counter) -> float | None:

@@ -111,6 +111,15 @@ class TestMisure(unittest.TestCase):
             b = "".join(random.choice("abc ") for _ in range(random.randint(0, 25)))
             self.assertEqual(M._distanza_levenshtein(a, b), dp(a, b))
 
+    def test_numeri_prova_reale_su_token_interi(self):
+        try:
+            import prova_reale as P
+        except ImportError as e:
+            self.skipTest(f"dipendenze mancanti: {e}")
+        n = P.numeri("Euro 123,45 e 123,99; data 12/03/2026; 1.234,56; art. 12; 2043")
+        self.assertEqual(set(n), {"123,45", "123,99", "12/03/2026", "1.234,56", "2043"})
+        self.assertEqual(P.ritrovate(P.numeri("123,45"), P.numeri("123,99")), 0.0)
+
     def test_token_esatti(self):
         self.assertEqual(M.token_esatti("euro 6.868,08\n del 18/03/2026", ["euro 6.868,08", "18/03/2026", "xx"]),
                          [True, True, False])

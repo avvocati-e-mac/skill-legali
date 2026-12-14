@@ -55,7 +55,7 @@ Stato al 14 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
   - test 10 registrato come saltato, non superato, se nessuna variante è verificabile;
   - prova di riservatezza in un processo separato, sui descrittori veri.
 
-  Resta aperto il punto 6: le misure di importi e date nelle prove reali sono parziali (per esempio `123,45` e `123,99` contano come lo stesso gruppo `123`).
+  Punto 6 chiuso: la misura dei numeri nelle prove reali confronta importi e date interi (`123,45`, `12/03/2026`), non più i soli gruppi di 3 cifre; la soglia R3 resta invariata, la misura è più severa.
 - **Rilievi di Astra ancora aperti dopo il 14/12/2026:**
   - **Memoria:** le pagine si elaborano una alla volta. Ogni pagina ha un tetto di circa 150 milioni di pixel, calcolato sulla tela già ruotata, ma il conteggio non tiene conto delle copie intermedie che la libreria crea durante il calcolo. Le pagine già compresse restano tutte in memoria fino alla fine, quindi non c'è un limite complessivo.
   - **Test della matita:** il 4b misura ogni tratto e controlla che la carta intorno non venga scurita. Non misura ancora la continuità lungo il tratto: un'interruzione breve può sfuggire alla media.
