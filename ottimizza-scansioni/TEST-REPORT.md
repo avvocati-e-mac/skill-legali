@@ -48,6 +48,14 @@ Stato al 14 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 
 ## Limiti noti
 
+- **Terzo passaggio di Astra (14/12/2026), corretti:**
+  - limite di memoria applicato anche alla pagina di lavoro e a ogni pagina dei TIFF in `conserva`;
+  - residui temporanei non cancellati ora segnalati;
+  - `conserva` con un PDF che ha già il testo unito a foto nuove: OCR con `--skip-text`, testo contato pagina per pagina;
+  - test 10 registrato come saltato, non superato, se nessuna variante è verificabile;
+  - prova di riservatezza in un processo separato, sui descrittori veri.
+
+  Resta aperto il punto 6: le misure di importi e date nelle prove reali sono parziali (per esempio `123,45` e `123,99` contano come lo stesso gruppo `123`).
 - **Rilievi di Astra ancora aperti dopo il 14/12/2026:**
   - **Memoria:** le pagine si elaborano una alla volta. Ogni pagina ha un tetto di circa 150 milioni di pixel, calcolato sulla tela già ruotata, ma il conteggio non tiene conto delle copie intermedie che la libreria crea durante il calcolo. Le pagine già compresse restano tutte in memoria fino alla fine, quindi non c'è un limite complessivo.
   - **Test della matita:** il 4b misura ogni tratto e controlla che la carta intorno non venga scurita. Non misura ancora la continuità lungo il tratto: un'interruzione breve può sfuggire alla media.

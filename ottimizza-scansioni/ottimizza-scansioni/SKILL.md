@@ -79,7 +79,7 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    non ricercabile.
 3. **Esegui o fai eseguire** il comando (vedi sotto).
 4. **Riferisci il riepilogo**:
-   - peso prima e dopo, pagine per modalità, OCR sì/no;
+   - peso prima e dopo, pagine per modalità, testo ricercabile (sì, in parte o no);
    - avvisi per pagina: «bordi non trovati», «risoluzione molto bassa»,
      «poco testo riconosciuto»;
    - per i limiti del rito, ricorda che il limite vale per l'intero deposito;

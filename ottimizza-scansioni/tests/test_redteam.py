@@ -399,6 +399,104 @@ class TestRedTeam2(unittest.TestCase):
         self.assertLessEqual(e.larghezza_px * e.altezza_px, 2_000_000)
         self.assertTrue(any("molto grande" in a for a in e.avvisi))
 
+    def test_angoli_su_foto_stretta_entro_il_limite(self):
+        """Astra: angoli che descrivono un foglio più grande della foto superavano il limite."""
+        from unittest import mock
+        m = ottimizza._importa_dipendenze()
+        g = ottimizza.PaginaGrezza(np.full((3000, 500, 3), 240, np.uint8), None, "foto", 1,
+                                   [[0, 0], [499, 0], [499, 2999], [0, 2999]])
+        limite = 1_000_000
+        originale = m["cv2"].warpPerspective
+        dimensioni = []
+
+        def spia(src, M, dsize, *a, **k):
+            dimensioni.append(dsize[0] * dsize[1])
+            return originale(src, M, dsize, *a, **k)
+        with mock.patch.object(ottimizza, "PIXEL_MASSIMI", limite), mock.patch.object(m["cv2"], "warpPerspective", spia):
+            ottimizza.elabora_pagina(g, ottimizza.PROFILI["deposito"], m, "grigio")
+        self.assertTrue(dimensioni)
+        self.assertLessEqual(max(dimensioni), limite)
+
+    def test_conserva_tiff_con_seconda_pagina_enorme_rifiutato(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            tif = Path(t) / "misto.tif"
+            piccola = Image.fromarray(np.full((100, 100), 200, np.uint8))
+            grande = Image.fromarray(np.full((400, 400), 200, np.uint8))
+            piccola.save(tif, save_all=True, append_images=[grande])
+            with mock.patch.object(ottimizza, "PIXEL_MASSIMI", 50_000):
+                codice, out, u = self._conserva(Path(t), tif)
+            self.assertEqual(codice, 2, out)
+            self.assertIn("troppo grande", out)
+
+    def test_cartella_temporanea_non_cancellata_segnalata(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            foto = _pagina(Path(t))
+            with mock.patch.object(ottimizza.Pubblicazione, "chiudi", lambda self: False):
+                codice, out, _ = _esegui([str(foto), "--uscita", str(Path(t) / "u.pdf"), "--senza-ocr"])
+            self.assertEqual(codice, 0)
+            self.assertIn("cartella temporanea nascosta", out)
+            self.assertNotIn(t, out)
+
+    def test_conserva_pdf_con_testo_e_foto_insieme(self):
+        """Astra: un PDF già con testo unito a foto nuove interrompeva l'OCR di tutto."""
+        if not (ottimizza.trova_tesseract() and ottimizza.ocrmypdf_disponibile()):
+            self.skipTest("OCR non disponibile")
+        import img2pdf
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            cartella = Path(t)
+            scritta = np.full((1400, 1000, 3), 250, np.uint8)
+            import cv2
+            for y in range(150, 1300, 70):
+                cv2.putText(scritta, "Tribunale di Ravenna 12/03/2026", (60, y), 0, 1.2, (20, 20, 20), 3)
+            png = cartella / "a.png"
+            Image.fromarray(scritta).save(png, dpi=(150, 150))
+            grezzo = cartella / "grezzo.pdf"
+            grezzo.write_bytes(img2pdf.convert([str(png)]))
+            con_testo = cartella / "1-con-testo.pdf"
+            subprocess.run([sys.executable, "-m", "ocrmypdf", "--quiet", "-l", "eng", "--output-type", "pdf",
+                            str(grezzo), str(con_testo)], check=True, capture_output=True,
+                           env={**os.environ, "PATH": str(Path(ottimizza.trova_tesseract()).parent)
+                                + os.pathsep + os.environ.get("PATH", "")})
+            foto = cartella / "2-foto.png"
+            Image.fromarray(scritta).save(foto, dpi=(150, 150))
+            u = cartella / "u.pdf"
+            codice, out, _ = _esegui([str(con_testo), str(foto), "--uscita", str(u), "--profilo", "conserva"])
+            self.assertEqual(codice, 0, out)
+            r = json.loads(u.with_suffix(".rapporto.json").read_text(encoding="utf-8"))
+            self.assertTrue(r["ocr"], out)
+            self.assertTrue(all(pg["caratteri_riconosciuti"] > 20 for pg in r["pagine"]), r["pagine"])
+            self.assertIn("in tutte le pagine", out)
+            # Senza nuovo OCR il testo già presente si dichiara comunque, in parte
+            u2 = cartella / "u2.pdf"
+            codice, out, _ = _esegui([str(con_testo), str(foto), "--uscita", str(u2), "--profilo", "conserva",
+                                      "--senza-ocr"])
+            self.assertEqual(codice, 0, out)
+            self.assertIn("in parte (1 su 2 pagine)", out)
+
+    def test_terminale_senza_nomi_in_un_processo_separato(self):
+        """Riservatezza sui descrittori veri (anche messaggi scritti da librerie native)."""
+        import subprocess
+        script = Path(ottimizza.__file__)
+        with tempfile.TemporaryDirectory() as t:
+            buona = _pagina(Path(t))
+            rotta = Path(t) / f"{NOME_SENSIBILE}-rotta.jpg"
+            rotta.write_bytes(b"\xff\xd8\xff non e' un jpeg")
+            for ingresso, deve_riuscire in ((buona, True), (rotta, False)):
+                r = subprocess.run([sys.executable, str(script), str(ingresso), "--senza-ocr"],
+                                   capture_output=True, timeout=600)
+                testo = (r.stdout + r.stderr).decode("utf-8", "replace")
+                self.assertNotIn(NOME_SENSIBILE, testo)
+                self.assertNotIn("Traceback", testo)
+                if deve_riuscire:
+                    self.assertEqual(r.returncode, 0, testo)
+                    pdf = ingresso.with_name(ingresso.stem + ".ottimizzato.pdf")
+                    self.assertTrue(pdf.exists() and pdf.with_suffix(".rapporto.json").exists())
+                else:
+                    self.assertNotEqual(r.returncode, 0)
+
     def test_limite_non_numerico_rifiutato(self):
         with tempfile.TemporaryDirectory() as t:
             foto = _pagina(Path(t))

@@ -870,8 +870,12 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
                           "contiene anche il tavolo, indica gli angoli con angoli.py e rilancia")
 
     # 2. Inclinazione, stimata sull'immagine già raddrizzata in prospettiva
-    anteprima = cv2.warpPerspective(bgr, M, (int(larghezza), int(altezza)), flags=cv2.INTER_LINEAR,
-                                    borderMode=cv2.BORDER_REPLICATE)
+    # Pagina di lavoro per inclinazione e colore: entro il limite di memoria anche quando
+    # gli angoli (manuali o trovati) descrivono un foglio più grande della foto.
+    sa = min(1.0, math.sqrt(PIXEL_MASSIMI / max(1.0, larghezza * altezza)) * 0.99)
+    Ma = np.diag([sa, sa, 1.0]) @ M
+    anteprima = cv2.warpPerspective(bgr, Ma, (max(1, int(larghezza * sa)), max(1, int(altezza * sa))),
+                                    flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     angolo = stima_inclinazione(cv2.cvtColor(anteprima, cv2.COLOR_BGR2GRAY), m)
     if abs(angolo) < 0.15:
         angolo = 0.0
@@ -1014,8 +1018,6 @@ def assembla_conservativo(file: list[Path], destinazione: Path, m) -> tuple[list
             continue
         _registra_heic(p)
         with Image.open(p) as im:
-            if im.size[0] * im.size[1] > PIXEL_MASSIMI:
-                raise ErroreUtente("un'immagine è troppo grande da elaborare (oltre 150 milioni di pixel)")
             fotogrammi = getattr(im, "n_frames", 1)
             orientamento = im.getexif().get(274, 1) if hasattr(im, "getexif") else 1
             grezzi = im.info.get("dpi")
@@ -1029,6 +1031,9 @@ def assembla_conservativo(file: list[Path], destinazione: Path, m) -> tuple[list
                        and dpi_leggibili)
             for i in range(fotogrammi):
                 im.seek(i)
+                # Ogni pagina ha le sue dimensioni: si controllano prima di decodificarla
+                if im.size[0] * im.size[1] > PIXEL_MASSIMI:
+                    raise ErroreUtente("un'immagine è troppo grande da elaborare (oltre 150 milioni di pixel)")
                 dpi = _dpi_validi(im.info.get("dpi"))
                 if diretto:
                     dati = p.read_bytes()
@@ -1106,9 +1111,9 @@ def applica_ocr(ingresso: Path, uscita: Path) -> tuple[bool, str]:
     """Aggiunge il livello di testo invisibile con OCRmyPDF; l'immagine visibile non cambia."""
     tesseract = trova_tesseract()
     if not tesseract:
-        return False, "Tesseract non trovato: PDF prodotto senza testo ricercabile"
+        return False, "Tesseract non trovato: nessun testo ricercabile aggiunto"
     if not ocrmypdf_disponibile():
-        return False, "OCRmyPDF non installato: PDF prodotto senza testo ricercabile"
+        return False, "OCRmyPDF non installato: nessun testo ricercabile aggiunto"
     lingue = lingue_tesseract(tesseract)
     if "ita" in lingue:
         lingua = "ita+eng" if "eng" in lingue else "ita"
@@ -1116,7 +1121,9 @@ def applica_ocr(ingresso: Path, uscita: Path) -> tuple[bool, str]:
     else:
         lingua = "eng"
         avviso = "lingua italiana di Tesseract assente: OCR in inglese, meno accurato"
-    comando = [sys.executable, "-m", "ocrmypdf", "--language", lingua, "--rotate-pages",
+    # --skip-text: le pagine che hanno già testo (PDF uniti nel profilo conserva) restano
+    # come sono e le altre ricevono l'OCR, invece di interrompere tutto.
+    comando = [sys.executable, "-m", "ocrmypdf", "--language", lingua, "--rotate-pages", "--skip-text",
                "--output-type", "pdf", "--optimize", "1", "--quiet"]
     comando += [str(ingresso), str(uscita)]
     ambiente = dict(os.environ)
@@ -1125,10 +1132,10 @@ def applica_ocr(ingresso: Path, uscita: Path) -> tuple[bool, str]:
         esito = subprocess.run(comando, capture_output=True, text=True, encoding="utf-8", errors="replace", env=ambiente, timeout=3600)
     except (OSError, subprocess.SubprocessError) as e:
         log.error("ocrmypdf non avviato: %s", e)
-        return False, "OCR non riuscito: PDF prodotto senza testo ricercabile"
+        return False, "OCR non riuscito: nessun testo ricercabile aggiunto"
     if esito.returncode != 0 or not uscita.exists():
         log.error("ocrmypdf codice %s: %s", esito.returncode, esito.stderr[-2000:])
-        return False, "OCR non riuscito: PDF prodotto senza testo ricercabile"
+        return False, "OCR non riuscito: nessun testo ricercabile aggiunto"
     return True, avviso
 
 
@@ -1228,8 +1235,10 @@ class Pubblicazione:
             raise ErroreUtente(f"salvataggio interrotto e {rimasti} file del risultato non si sono potuti "
                                "togliere: cancellali a mano prima di usare la cartella", 4)
 
-    def chiudi(self) -> None:
+    def chiudi(self) -> bool:
+        """Cancella la cartella temporanea; False se qualcosa non si è potuto cancellare."""
         shutil.rmtree(self.tmp, ignore_errors=True)
+        return not os.path.lexists(self.tmp)
 
 
 def _copia_esclusiva(sorgente: Path, destinazione: Path) -> tuple[int, int]:
@@ -1374,10 +1383,15 @@ def esegui(argv=None) -> int:
             registro = pub.tmp / "lavoro.log"
             if registro.exists() and registro.stat().st_size and not os.path.lexists(uscita.with_suffix(".log")):
                 _copia_esclusiva(registro, uscita.with_suffix(".log"))
-        except (OSError, ErroreUtente):
+        except OSError:
             pass                            # il log è un aiuto, non deve cambiare l'esito
+        except ErroreUtente:
+            # Una copia del log rimasta a metà è un residuo: lo si dice, senza percorsi
+            print("Avviso: accanto al PDF è rimasto un file .log incompleto: cancellalo a mano.")
         finally:
-            pub.chiudi()
+            if not pub.chiudi():
+                print("Avviso: una cartella temporanea nascosta (.ottimizza-in-corso-...) accanto "
+                      "al PDF non si è potuta cancellare: può contenere copie del lavoro, cancellala a mano.")
 
 
 def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path, pub: Pubblicazione) -> int:
@@ -1438,7 +1452,8 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
             finale.save(pronto)
 
     peso_uscita = pronto.stat().st_size
-    caratteri = caratteri_per_pagina(pronto, m) if ocr_fatto else [0] * len(elaborate)
+    # Testo effettivo pagina per pagina, anche quello già presente nei PDF conservati
+    caratteri = caratteri_per_pagina(pronto, m)
     rito = RITI[args.rito]
     limite = args.limite_mb or rito["per_file"]
     parti: list[Path] = []
@@ -1491,7 +1506,8 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         "peso_ingresso_byte": peso_ingresso,
         "uscita": {"sha256": sha256_file(pronto), "peso_byte": peso_uscita,
                    "parti": [{"sha256": sha256_file(p), "peso_byte": p.stat().st_size} for p in parti]},
-        "ocr": ocr_fatto,
+        "ocr": ocr_fatto,                 # OCR eseguito in questa elaborazione
+        "pagine_con_testo": sum(1 for c in caratteri if c > 0),   # testo presente, anche già esistente
         "requisiti_rispettati": requisiti_ok,
         "requisiti_non_rispettati": violazioni,
         "pagine": [{
@@ -1519,7 +1535,13 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         print("Pagine: immagini originali, senza ritagli né ritocchi (profilo conserva).")
     else:
         print(f"Pagine: {conteggio['bn']} bianco e nero, {conteggio['grigio']} grigio, {conteggio['colore']} colore.")
-    print("Testo ricercabile (OCR): " + ("sì" if ocr_fatto else "no"))
+    con_testo = sum(1 for c in caratteri if c > 0)
+    if con_testo == len(caratteri) and caratteri:
+        print("Testo ricercabile: sì, in tutte le pagine.")
+    elif con_testo:
+        print(f"Testo ricercabile: in parte ({con_testo} su {len(caratteri)} pagine).")
+    else:
+        print("Testo ricercabile: no.")
     for i, e in enumerate(elaborate, start=1):
         avvisi_pagina = [a for a in e.avvisi if a != "dimensione reale stimata come A4"]
         if avvisi_pagina:

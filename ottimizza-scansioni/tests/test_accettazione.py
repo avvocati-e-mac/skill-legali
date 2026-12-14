@@ -490,6 +490,7 @@ class TestAccettazione(Base):
             p.m(formato_pipeline=ep.formato)
             jb = shutil.which("jbig2") or (r"/opt/homebrew/opt/jbig2enc/bin/jbig2"
                                            if os.path.isfile("/opt/homebrew/opt/jbig2enc/bin/jbig2") else None)
+            verificate = 0
             for etichetta, attesa, con in (("con_jbig2", "/JBIG2Decode", True), ("senza_jbig2", "/CCITTFaxDecode", False)):
                 if con and not jb:
                     p.m(**{etichetta: "jbig2 assente: variante non eseguita (nessun esito)"})
@@ -515,6 +516,12 @@ class TestAccettazione(Base):
                     diff = int((est != rif).sum()) if est.shape == rif.shape else -1
                     p.m(**{f"pixel_diversi_{etichetta}": diff})
                     p.ok(uguale, f"{etichetta}: immagine estratta diversa dall'1-bit originale ({diff} pixel)")
+                    verificate += 1
+            p.m(varianti_verificate=verificate)
+            if verificate == 0 and not p.falliti:
+                # Nessuna variante eseguibile qui (per esempio Windows senza jbig2): il test non
+                # dimostra nulla e va registrato come saltato, mai come superato.
+                raise unittest.SkipTest("nessuna variante G4/JBIG2 verificabile su questo sistema")
             p.immagini.update({"prima": ing("ombra"), "dopo": (rif * 255).astype(np.uint8),
                                "verita": verita("ombra")})
 
