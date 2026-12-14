@@ -597,6 +597,58 @@ class TestRedTeam2(unittest.TestCase):
         self.assertEqual(ottimizza._elenco_pagine([1, 2, 3, 5, 7, 8]), "1–3, 5, 7–8")
         self.assertEqual(ottimizza._elenco_pagine([4]), "4")
 
+    def test_angoli_a_mano_nelle_pagine_dei_pdf(self):
+        """Prova reale: nelle scansioni di WhatsApp il foglio esce dall'inquadratura e i bordi
+        non si trovano; gli angoli indicati a mano devono valere anche per le pagine dei PDF."""
+        import img2pdf
+        import angoli as A
+        sys.path.insert(0, str(QUI))
+        import make_fixture as F
+        with tempfile.TemporaryDirectory() as t:
+            cartella = Path(t)
+            F.genera(cartella / "fix", ["prospettiva"])
+            caso = cartella / "fix" / "prospettiva"
+            foto = caso / "ingresso.jpg"
+            meta = json.loads((caso / "meta.json").read_text(encoding="utf-8"))
+            vere = meta["angoli_pagina_in_ingresso"]
+            w, h = Image.open(foto).size
+            pdf = cartella / "wa.pdf"
+            pdf.write_bytes(img2pdf.convert([str(_pagina(cartella, "piana")), str(foto)],
+                                            layout_fun=img2pdf.get_fixed_dpi_layout_fun((150, 150))))
+            A.salva_angoli_pdf(pdf, {2: (vere, w, h)})
+            # Coordinate riscalate alla risoluzione con cui la pagina viene resa (300 dpi = 2x)
+            punti, avviso = A.leggi_angoli_pdf(pdf, 2, w * 2, h * 2)
+            self.assertIsNone(avviso)
+            self.assertAlmostEqual(punti[0][0], vere[0][0] * 2, places=3)
+            self.assertEqual(A.leggi_angoli_pdf(pdf, 1, w, h), (None, None))
+            # Rifare una sola pagina non cancella le altre; dimensioni assurde rifiutate
+            A.salva_angoli_pdf(pdf, {1: ([[1, 1], [9, 1], [9, 9], [1, 9]], 10, 10)})
+            self.assertIsNotNone(A.leggi_angoli_pdf(pdf, 2, w, h)[0])
+            dati = json.loads(A.file_angoli(pdf).read_text(encoding="utf-8"))
+            for cattivo in (-10, 1e308, 0):
+                dati["pagine"]["1"]["larghezza"] = cattivo
+                A._scrivi_json(A.file_angoli(pdf), dati)
+                punti, avviso = A.leggi_angoli_pdf(pdf, 1, 10, 10)
+                self.assertIsNone(punti, cattivo)
+                self.assertIn("non validi", avviso)
+            del dati["pagine"]["1"]
+            A._scrivi_json(A.file_angoli(pdf), dati)
+            u = cartella / "u.pdf"
+            codice, out, _ = _esegui([str(pdf), "--uscita", str(u), "--senza-ocr"])
+            self.assertEqual(codice, 0, out)
+            r = json.loads(u.with_suffix(".rapporto.json").read_text(encoding="utf-8"))
+            self.assertEqual([p["prospettiva"] for p in r["pagine"]], ["non richiesta", "manuale"])
+            # PDF cambiato: gli angoli non valgono più e il programma lo dice
+            with open(pdf, "ab") as f:
+                f.write(b"\n% modificato\n")
+            punti, avviso = A.leggi_angoli_pdf(pdf, 2, w * 2, h * 2)
+            self.assertIsNone(punti)
+            self.assertIn("versione diversa", avviso)
+            u2 = cartella / "u2.pdf"
+            codice, out, _ = _esegui([str(pdf), "--uscita", str(u2), "--senza-ocr"])
+            self.assertEqual(codice, 0, out)
+            self.assertIn("versione diversa del PDF", out)
+
     def test_suggerimento_bianco_e_nero_se_tutto_grigio(self):
         """Prova reale: una fotocopia di sentenza andava tutta in grigio (10 volte più pesante)."""
         import cv2
@@ -685,7 +737,7 @@ class TestRedTeam2(unittest.TestCase):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
                     mock.patch.dict(sys.modules, {}):
                 codice = angoli.main([str(f)])
-            self.assertEqual(codice, 0)
+            self.assertEqual(codice, 4)   # nulla salvato: la finestra non deve dire «registrati»
             self.assertNotIn(NOME_SENSIBILE, out.getvalue())
             self.assertIn("file 1", out.getvalue())
 
@@ -758,6 +810,15 @@ class TestFinestra(unittest.TestCase):
         c, b, _ = app.scelte_da_consigli(tutto, "fedele", True)
         self.assertEqual((c, b), (None, None))
         self.assertEqual(app.scelte_da_consigli({}, "deposito", False)[:2], (None, None))
+
+    def test_comando_angoli_solo_file(self):
+        import app
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "a.pdf"
+            f.write_bytes(b"x")
+            self.assertEqual(app.comando_angoli([str(f), t])[1:], [str(app.ANGOLI), str(f)])
+            with self.assertRaises(ValueError):
+                app.comando_angoli([t])
 
     def test_ordine_naturale_dei_file_scelti(self):
         import app

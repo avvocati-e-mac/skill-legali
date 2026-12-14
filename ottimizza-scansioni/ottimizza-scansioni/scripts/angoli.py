@@ -1,6 +1,9 @@
 """Indica a mano i 4 angoli del foglio, quando il programma non li trova da solo.
 
-Uso:  python angoli.py FOTO [FOTO ...]
+Uso:  python angoli.py FOTO_O_PDF [FOTO_O_PDF ...]
+
+Per un PDF (per esempio una scansione di WhatsApp) le pagine si aprono una alla volta:
+gli angoli di tutte le pagine finiscono in «<file>.pdf.angoli.json».
 
 Si apre una finestra sul computer dell'avvocato, una foto alla volta:
 - clic vicino a un angolo per spostarlo, oppure trascinalo;
@@ -16,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -60,6 +64,66 @@ def leggi_angoli(foto: Path, larghezza: int | None = None, altezza: int | None =
     return punti, None
 
 
+def leggi_angoli_pdf(pdf: Path, pagina: int, larghezza: int, altezza: int):
+    """(angoli, avviso) per una pagina del PDF (da 1), riportati alle dimensioni attuali.
+
+    Valgono solo per il PDF con cui sono stati creati (impronta). Le coordinate si
+    riscalano se la pagina è stata resa con un'altra risoluzione."""
+    f = file_angoli(pdf)
+    if not f.is_file():
+        return None, None
+    rifai = "rifalli con angoli.py"
+    try:
+        dati = json.loads(f.read_text(encoding="utf-8"))
+        impronta = dati["pdf"]["sha256"]
+        voce = dati["pagine"].get(str(pagina))
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        return None, f"file degli angoli illeggibile: {rifai}"
+    if not isinstance(impronta, str) or impronta != _impronta(pdf):
+        return None, f"angoli salvati per una versione diversa del PDF: {rifai}"
+    if voce is None:
+        return None, None
+    try:
+        w0, h0 = float(voce["larghezza"]), float(voce["altezza"])
+        if not (math.isfinite(w0) and math.isfinite(h0) and w0 > 0 and h0 > 0):
+            raise ValueError
+        punti = [[float(x) * larghezza / w0, float(y) * altezza / h0] for x, y in voce["angoli"]]
+        if len(punti) != 4 or abs(w0 / h0 - larghezza / altezza) > 0.01 \
+                or not all(math.isfinite(c) for p in punti for c in p):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, ZeroDivisionError, OverflowError):
+        return None, f"angoli di questa pagina non validi: {rifai}"
+    return punti, None
+
+
+def _scrivi_json(destinazione: Path, dati: dict) -> None:
+    """Scrive in un file temporaneo e poi lo sostituisce: non segue collegamenti simbolici."""
+    fd, tmp = tempfile.mkstemp(dir=destinazione.parent, prefix=".angoli-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(dati, out, indent=1)
+        os.replace(tmp, destinazione)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def salva_angoli_pdf(pdf: Path, pagine: dict[int, tuple[list, int, int]]) -> None:
+    """Le pagine nuove sostituiscono le vecchie; quelle saltate questa volta restano, se il
+    file precedente vale per lo stesso PDF."""
+    impronta = _impronta(pdf)
+    voci: dict = {}
+    try:
+        vecchio = json.loads(file_angoli(pdf).read_text(encoding="utf-8"))
+        if vecchio["pdf"]["sha256"] == impronta and isinstance(vecchio["pagine"], dict):
+            voci = dict(vecchio["pagine"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    voci.update({str(n): {"angoli": p, "larghezza": w, "altezza": h} for n, (p, w, h) in pagine.items()})
+    _scrivi_json(file_angoli(pdf), {"pdf": {"sha256": impronta}, "pagine": voci})
+
+
 def salva_angoli(foto: Path, punti, larghezza: int, altezza: int) -> None:
     """Scrive in un file temporaneo e poi lo sostituisce: non segue collegamenti simbolici."""
     dati = {"angoli": punti, "foto": {"sha256": _impronta(foto), "larghezza": larghezza, "altezza": altezza}}
@@ -93,17 +157,21 @@ def _proposta(rgb):
 
 
 def scegli(foto: Path):
+    import ottimizza  # noqa: PLC0415
+    return scegli_immagine(ottimizza.prima_pagina_rgb(foto))
+
+
+def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc salta"):
+    """Finestra sull'immagine (PIL, RGB): (angoli, larghezza, altezza) oppure None se saltata."""
     from app import prepara_tcl  # noqa: PLC0415  (Python di uv in un ambiente dedicato)
     prepara_tcl()
     import tkinter as tk  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     from PIL import ImageTk  # noqa: PLC0415
-    import ottimizza  # noqa: PLC0415
 
-    img = ottimizza.prima_pagina_rgb(foto)
     w, h = img.size
     radice = tk.Tk()
-    radice.title("Angoli del foglio - Invio salva, Esc salta")
+    radice.title(titolo)
     schermo_w, schermo_h = radice.winfo_screenwidth() * 0.9, radice.winfo_screenheight() * 0.85
     s = min(schermo_w / w, schermo_h / h, 1.0)
     vista = img.resize((max(1, int(w * s)), max(1, int(h * s))))
@@ -149,6 +217,48 @@ def scegli(foto: Path):
     return [[x / s, y / s] for x, y in punti], w, h
 
 
+def _angoli_pdf(pdf: Path, n: int) -> int:
+    """Una finestra per pagina; salva le pagine confermate. 1 se ha salvato qualcosa."""
+    import ottimizza  # noqa: PLC0415
+    try:
+        import cv2  # noqa: PLC0415
+        from PIL import Image  # noqa: PLC0415
+        import numpy as np  # noqa: PLC0415
+        m = ottimizza._importa_dipendenze()
+        with m["pikepdf"].open(pdf) as d:
+            totale = len(d.pages)
+        pagine: dict[int, tuple[list, int, int]] = {}
+        for i, g in enumerate(ottimizza._leggi_pdf(pdf, n, m), start=1):
+            img = Image.fromarray(cv2.cvtColor(g.bgr, cv2.COLOR_BGR2RGB))
+            del g
+            scelta = scegli_immagine(img, f"Pagina {i} di {totale} - Invio salva, Esc salta la pagina")
+            if scelta is None:
+                print(f"file {n}, pagina {i}: saltata")
+                continue
+            punti, w, h = scelta
+            problema = ottimizza.problema_angoli(punti, w, h, np, cv2)
+            if problema:
+                print(f"file {n}, pagina {i}: angoli non salvati ({problema})")
+                continue
+            pagine[i] = (punti, w, h)
+            print(f"file {n}, pagina {i}: angoli indicati")
+    except ottimizza.ErroreUtente as e:
+        print(f"file {n}: {e}")
+        return 0
+    except Exception:  # noqa: BLE001  nessun dettaglio: potrebbe contenere il percorso
+        print(f"file {n}: non leggibile o finestra non disponibile")
+        return 0
+    if not pagine:
+        return 0
+    try:
+        salva_angoli_pdf(pdf, pagine)
+    except OSError:
+        print(f"file {n}: impossibile salvare gli angoli nella cartella del PDF")
+        return 0
+    print(f"file {n}: angoli salvati per {len(pagine)} pagine su {totale}")
+    return 1
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
@@ -164,6 +274,9 @@ def main(argv=None) -> int:
         foto = Path(f)
         if not foto.is_file():
             print(f"file {n}: non trovato")
+            continue
+        if foto.suffix.lower() == ".pdf":
+            salvate += _angoli_pdf(foto, n)
             continue
         # Nessun dettaglio dell'errore a video: potrebbe contenere il percorso della foto.
         try:
@@ -192,7 +305,10 @@ def main(argv=None) -> int:
             continue
         salvate += 1
         print(f"file {n}: angoli salvati")
-    print(f"Fatto: angoli salvati per {salvate} foto su {len(argv)}.")
+    if not salvate:
+        print("Nessun angolo salvato.")
+        return 4
+    print(f"Fatto: angoli salvati per {salvate} file su {len(argv)}. Ora rilancia l'ottimizzazione.")
     return 0
 
 

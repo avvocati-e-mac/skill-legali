@@ -19,6 +19,7 @@ from pathlib import Path
 
 QUI = Path(__file__).resolve().parent
 OTTIMIZZA = QUI / "ottimizza.py"
+ANGOLI = QUI / "angoli.py"
 
 PROFILI = [
     ("deposito", "Deposito: pulizia, colore automatico, file leggero (consigliato)"),
@@ -65,6 +66,14 @@ def comando(file: list[str], profilo: str = "deposito", rito: str = "nessuno", m
     if anteprima:
         argv.append("--anteprima")
     return argv
+
+
+def comando_angoli(file: list[str], python: str | None = None) -> list[str]:
+    """angoli.py sui soli file (foto o PDF): le cartelle non si aprono una pagina alla volta."""
+    scelti = [f for f in file if Path(f).is_file()]
+    if not scelti:
+        raise ValueError("nessun file: scegli le foto o il PDF, non una cartella")
+    return [python or sys.executable, str(ANGOLI), *scelti]
 
 
 def consigli_da_riepilogo(testo: str) -> dict:
@@ -230,6 +239,8 @@ def avvia() -> int:
     apri.pack(side="left")
     copia = ttk.Button(azioni, text="Copia il riepilogo")
     copia.pack(side="left", padx=6)
+    angoli = ttk.Button(pulsanti, text="Indica gli angoli a mano…")
+    angoli.pack(side="left", padx=6)
     in_analisi = [False]
     testo_lavoro: list[str] = []
 
@@ -272,9 +283,14 @@ def avvia() -> int:
                     barra.configure(mode="determinate", value=100 if codice == 0 else 0)
                     pulsante.configure(state="normal", text="Ottimizza")
                     analizza.configure(state="normal")
-                    if codice != 0:
+                    angoli.configure(state="normal")
+                    if codice != 0 and in_analisi[0] == "angoli":
+                        stato.configure(text="Nessun angolo salvato: leggi il messaggio qui sotto.")
+                    elif codice != 0:
                         stato.configure(text="Non completato: leggi il messaggio qui sotto.")
                         scrivi(f"\nNon completato (codice {codice}).\n")
+                    elif in_analisi[0] == "angoli":
+                        stato.configure(text="Angoli registrati: ora premi Ottimizza (senza «Non ritagliare»).")
                     elif in_analisi[0]:
                         colore, bordi, msg = scelte_da_consigli(
                             consigli_da_riepilogo("".join(testo_lavoro)), profilo(), senza_ritaglio.get())
@@ -314,6 +330,7 @@ def avvia() -> int:
                    "non viene applicato.\n")
         pulsante.configure(state="disabled", text="In corso…")
         analizza.configure(state="disabled")
+        angoli.configure(state="disabled")
         apri.configure(state="disabled")
         stato.configure(text="Analisi in corso: prova alcune pagine, circa un minuto…" if solo_analisi
                         else "Elaborazione in corso: può richiedere qualche minuto…")
@@ -337,7 +354,33 @@ def avvia() -> int:
         finestra.clipboard_append(uscita.get("1.0", "end").strip())
         stato.configure(text="Riepilogo copiato: puoi incollarlo dove vuoi.")
 
+    def indica_angoli():
+        if not scelti or occupato():
+            scrivi("Scegli prima le foto o il PDF.\n")
+            return
+        try:
+            argv = comando_angoli(list(scelti))
+        except ValueError as e:
+            scrivi(f"{e}.\n")
+            return
+        in_analisi[0] = "angoli"
+        testo_lavoro.clear()
+        uscita.configure(state="normal")
+        uscita.delete("1.0", "end")
+        uscita.configure(state="disabled")
+        pulsante.configure(state="disabled", text="In corso…")
+        analizza.configure(state="disabled")
+        angoli.configure(state="disabled")
+        apri.configure(state="disabled")
+        stato.configure(text="Si apre una finestra per ogni foto o pagina: trascina i 4 cerchi sugli angoli "
+                             "del foglio, Invio salva, Esc salta.")
+        barra.configure(mode="indeterminate", value=0)
+        barra.start(12)
+        threading.Thread(target=lavora, args=(argv,), daemon=True).start()
+        finestra.after(150, controlla_coda)
+
     pulsante.configure(command=ottimizza)
+    angoli.configure(command=indica_angoli)
     analizza.configure(command=lambda: ottimizza(solo_analisi=True))
     copia.configure(command=copia_riepilogo)
     finestra.protocol("WM_DELETE_WINDOW", chiudi)

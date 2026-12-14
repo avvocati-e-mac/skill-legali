@@ -337,7 +337,10 @@ def _leggi_pdf(p: Path, n: int, m, prendi=None):
             if dpi < 50:
                 raise ErroreUtente("una pagina del PDF è troppo grande da elaborare")
             immagine = doc[i].render(scale=dpi / 72).to_pil().convert("RGB")
-            yield PaginaGrezza(cv2.cvtColor(np.array(immagine), cv2.COLOR_RGB2BGR), dpi, "pdf", n)
+            from angoli import leggi_angoli_pdf  # noqa: PLC0415
+            manuali, avviso = leggi_angoli_pdf(p, i + 1, immagine.width, immagine.height)
+            yield PaginaGrezza(cv2.cvtColor(np.array(immagine), cv2.COLOR_RGB2BGR), dpi, "pdf", n,
+                               manuali, avviso)
             del immagine
     finally:
         doc.close()
