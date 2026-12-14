@@ -114,7 +114,13 @@ def controlla() -> dict:
 def _importabile(modulo: str) -> bool:
     """Prova davvero a importare: un pacchetto presente ma rotto (es. DLL mancante) è assente."""
     try:
-        importlib.import_module(modulo)
+        mod = importlib.import_module(modulo)
+        if modulo == "tkinter":
+            # Importare non basta: servono anche i file di Tcl. Tcl() li cerca senza aprire finestre.
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from app import prepara_tcl  # noqa: PLC0415
+            prepara_tcl()
+            mod.Tcl()
         return True
     except Exception:  # noqa: BLE001
         return False

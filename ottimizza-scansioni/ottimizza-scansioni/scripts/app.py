@@ -67,6 +67,28 @@ def ordine_naturale(percorso: str):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", Path(percorso).name)]
 
 
+def prepara_tcl(base: Path | None = None, versioni: tuple[str, str] | None = None) -> None:
+    """Il Python di uv, avviato da un ambiente dedicato, non trova da solo i file di Tcl/Tk
+    (errore «Can't find a usable init.tcl»): li indica, se esistono e se non sono già indicati.
+    Solo la versione con cui è compilato tkinter (8.6, 9.0...), mai un'altra."""
+    if versioni is None:
+        try:
+            import _tkinter  # noqa: PLC0415
+        except ImportError:
+            return
+        versioni = (str(_tkinter.TCL_VERSION), str(_tkinter.TK_VERSION))
+    base = base or Path(sys.base_prefix)
+    for variabile, nome, versione, file in (("TCL_LIBRARY", "tcl", versioni[0], "init.tcl"),
+                                            ("TK_LIBRARY", "tk", versioni[1], "tk.tcl")):
+        if os.environ.get(variabile):
+            continue
+        for radice in (base / "lib", base / "tcl"):
+            cartella = radice / f"{nome}{versione}"
+            if (cartella / file).exists():
+                os.environ[variabile] = str(cartella)
+                break
+
+
 def apri_cartella(cartella: Path) -> None:
     if sys.platform == "darwin":
         subprocess.Popen(["open", str(cartella)])
@@ -77,6 +99,7 @@ def apri_cartella(cartella: Path) -> None:
 
 
 def avvia() -> int:
+    prepara_tcl()
     try:
         import tkinter as tk
         from tkinter import filedialog, ttk

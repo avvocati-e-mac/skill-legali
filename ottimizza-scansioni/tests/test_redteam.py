@@ -594,6 +594,18 @@ class TestFinestra(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.comando([])
 
+    def test_tcl_trovato_anche_da_un_ambiente_dedicato(self):
+        """Prova reale: con il Python di uv in un ambiente dedicato la finestra non si apriva."""
+        import subprocess
+        codice = ("import os, sys; sys.path.insert(0, sys.argv[1]); import app; app.prepara_tcl(); "
+                  "import tkinter; tkinter.Tcl(); print('tcl ok')")
+        env = {k: v for k, v in os.environ.items() if k not in ("TCL_LIBRARY", "TK_LIBRARY")}
+        r = subprocess.run([sys.executable, "-c", codice, str(QUI.parent / "ottimizza-scansioni" / "scripts")],
+                           capture_output=True, text=True, timeout=60, env=env)
+        if "No module named" in r.stderr and "tkinter" in r.stderr:
+            self.skipTest("tkinter non presente in questo Python")
+        self.assertIn("tcl ok", r.stdout, r.stderr[-500:])
+
     def test_ordine_naturale_dei_file_scelti(self):
         import app
         nomi = ["/x/pag10.jpg", "/x/pag2.jpg", "/x/Pag1.jpg"]
@@ -613,6 +625,31 @@ class TestFinestra(unittest.TestCase):
 
 class TestCollegamento(unittest.TestCase):
     """Il collegamento sul desktop avvia proprio quel Python e quell'app, anche con percorsi difficili."""
+
+    def test_prepara_tcl_su_percorsi_simulati(self):
+        import app
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            base = Path(t)
+            for d, f in (("lib/tcl8.6", "init.tcl"), ("lib/tk8.6", "tk.tcl"), ("lib/tcl9.0", "init.tcl"),
+                         ("tcl/tk9.0", "tk.tcl")):
+                (base / d).mkdir(parents=True)
+                (base / d / f).write_text("", encoding="utf-8")
+            pulito = {k: v for k, v in os.environ.items() if k not in ("TCL_LIBRARY", "TK_LIBRARY")}
+            with mock.patch.dict(os.environ, pulito, clear=True):
+                app.prepara_tcl(base, ("8.6", "8.6"))
+                self.assertEqual(os.environ["TCL_LIBRARY"], str(base / "lib" / "tcl8.6"))
+                self.assertEqual(os.environ["TK_LIBRARY"], str(base / "lib" / "tk8.6"))
+            with mock.patch.dict(os.environ, pulito, clear=True):
+                app.prepara_tcl(base, ("9.0", "9.0"))   # Windows: tk sotto base/tcl
+                self.assertEqual(os.environ["TCL_LIBRARY"], str(base / "lib" / "tcl9.0"))
+                self.assertEqual(os.environ["TK_LIBRARY"], str(base / "tcl" / "tk9.0"))
+            with mock.patch.dict(os.environ, {**pulito, "TCL_LIBRARY": "/mia"}, clear=True):
+                app.prepara_tcl(base, ("8.6", "8.6"))   # una scelta dell'utente non si tocca
+                self.assertEqual(os.environ["TCL_LIBRARY"], "/mia")
+            with mock.patch.dict(os.environ, pulito, clear=True):
+                app.prepara_tcl(base, ("8.5", "8.5"))   # versione assente: nessuna variabile
+                self.assertNotIn("TCL_LIBRARY", os.environ)
 
     def _app_finta(self, cartella: Path) -> Path:
         nome = "Studio legale à l'«test» $x"

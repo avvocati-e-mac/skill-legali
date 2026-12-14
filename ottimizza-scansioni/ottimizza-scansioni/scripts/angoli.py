@@ -93,6 +93,8 @@ def _proposta(rgb):
 
 
 def scegli(foto: Path):
+    from app import prepara_tcl  # noqa: PLC0415  (Python di uv in un ambiente dedicato)
+    prepara_tcl()
     import tkinter as tk  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
     from PIL import ImageTk  # noqa: PLC0415
