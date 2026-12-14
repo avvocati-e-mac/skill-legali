@@ -199,7 +199,7 @@ def sha256_file(p: Path) -> str:
 class PaginaGrezza:
     bgr: object            # numpy array BGR uint8
     dpi_dichiarati: float | None
-    origine: str           # "foto" | "scansione" | "pdf"
+    origine: str           # "foto" | "scansione" | "pdf" | "pdf-foto" (PDF con --cerca-bordi)
     numero_file: int
     angoli_manuali: list | None = None   # indicati dall'avvocato con angoli.py
     avviso_angoli: str | None = None     # file degli angoli presente ma non utilizzabile
@@ -850,7 +850,7 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         avvisi.append(pagina.avviso_angoli)
     if manuali is not None:
         trovata = {"trovata": True, "angoli": _ordina_angoli(np.array(manuali, dtype=np.float32), np)}
-    elif ritaglio and (pagina.origine == "foto" or pagina.dpi_dichiarati is None):
+    elif ritaglio and (pagina.origine in ("foto", "pdf-foto") or pagina.dpi_dichiarati is None):
         # Prima il metodo geometrico, preciso quando i bordi sono netti; poi il modello.
         trovata = trova_pagina(bgr, m)
         if not trovata["trovata"]:
@@ -866,8 +866,12 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
             stato_prospettiva = "manuale" if manuali is not None else "corretta"
         else:
             stato_prospettiva = "non trovata"
-            avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. Se la foto "
-                          "contiene anche il tavolo, indica gli angoli con angoli.py e rilancia")
+            if pagina.origine == "pdf-foto":
+                avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. angoli.py "
+                              "non legge i PDF: se serve, rifai la scansione o salva la pagina come immagine")
+            else:
+                avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. Se la foto "
+                              "contiene anche il tavolo, indica gli angoli con angoli.py e rilancia")
 
     # 2. Inclinazione, stimata sull'immagine già raddrizzata in prospettiva
     # Pagina di lavoro per inclinazione e colore: entro il limite di memoria anche quando
@@ -1329,6 +1333,9 @@ def _analizza_argomenti(argv):
                    help="forza la modalità di una pagina, es. 3:colore (ripetibile)")
     p.add_argument("--senza-ritaglio", action="store_true",
                    help="tiene la foto intera: nessun ritaglio né correzione della prospettiva")
+    p.add_argument("--cerca-bordi", action="store_true",
+                   help="nei PDF che contengono foto (es. scansioni di WhatsApp) cerca il foglio, "
+                        "corregge la prospettiva e ritaglia, come per le foto")
     p.add_argument("--senza-ocr", action="store_true", help="non aggiunge il testo ricercabile")
     p.add_argument("--limite-mb", type=float, help="limite per file personalizzato, in MB")
     p.add_argument("--rapporto", help="file JSON del rapporto (predefinito: accanto al PDF)")
@@ -1413,6 +1420,9 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
     if conserva and (forzate or args.modalita != "auto" or args.senza_ritaglio):
         raise ErroreUtente("il profilo conserva non modifica le immagini: togli --modalita, "
                            "--modalita-pagina e --senza-ritaglio")
+    if args.cerca_bordi and (conserva or args.senza_ritaglio):
+        raise ErroreUtente("--cerca-bordi serve a ritagliare: non si usa con il profilo conserva "
+                           "né con --senza-ritaglio")
     if args.profilo == "fedele" and (args.modalita not in ("auto", "colore")
                                      or any(v != "colore" for v in forzate.values())):
         raise ErroreUtente("il profilo fedele è sempre a colori: togli --modalita o usa il profilo deposito")
@@ -1427,6 +1437,9 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         if args.profilo == "atto-della-parte-penale" and forzata not in (None, "bn"):
             raise ErroreUtente("il profilo atto-della-parte-penale è sempre in bianco e nero: "
                                "togli --modalita o --modalita-pagina, oppure usa il profilo deposito")
+        if args.cerca_bordi and g.origine == "pdf":
+            # La pagina del PDF è una foto: si cerca il foglio e si stimano i dpi come per le foto.
+            g.origine = "pdf-foto"
         elaborate.append(elabora_pagina(g, profilo, m, forzata, ritaglio=not args.senza_ritaglio))
         numeri_file.append(g.numero_file)
         del g
@@ -1559,6 +1572,8 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         print(f"Creati {len(parti)} file in parti, accanto al PDF completo.")
     if not requisiti_ok:
         print("ATTENZIONE: il risultato non rispetta un requisito del deposito (vedi avvisi sopra).")
+    if args.cerca_bordi:
+        print("Nota: con --cerca-bordi le pagine dei PDF sono impaginate come A4, come le foto.")
     print("Originali invariati (impronte SHA-256 controllate). Rapporto dettagliato salvato accanto al PDF.")
     print("Prima di depositare, confronta a vista ogni pagina con l'originale.")
 

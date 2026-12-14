@@ -95,7 +95,8 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    copia la attesta l'avvocato dopo aver guardato ogni pagina: timbri, firme,
    cifre, margini. Se una pagina è venuta male, rielabora con `--modalita-pagina N:colore`
    o `--profilo conserva`. Se il ritaglio ha tagliato una parte del foglio, rilancia
-   con `--senza-ritaglio`. Spesso la foto non si può rifare: se compare «bordi non
+   con `--senza-ritaglio`. Se il PDF è una scansione di WhatsApp o del telefono con
+   tavolo ai bordi o pagina a trapezio, rilancia con `--cerca-bordi`. Spesso la foto non si può rifare: se compare «bordi non
    trovati» e la foto contiene anche il tavolo, fai eseguire all'utente
    `'<PY>' '<SKILL>/scripts/angoli.py' 'foto.jpg'`. Si apre una finestra sul suo
    computer: trascina i 4 angoli sul foglio e preme Invio. Poi rilancia
@@ -129,6 +130,7 @@ Windows (PowerShell):
 | `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio 300 dpi, colore 250 dpi |
 | `--profilo conserva` | nessun ritaglio né ritocco: JPEG, PNG e TIFF ordinari entrano nel PDF identici; quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina; solo OCR; più pesante |
 | `--profilo fedele` | ritaglio e raddrizzamento, sempre a colori, 300 dpi, nessuna correzione della luce; l'immagine viene comunque ricampionata e ricompressa |
+| `--cerca-bordi` | per i PDF che contengono foto (scansioni di WhatsApp o di app del telefono): cerca il foglio, corregge la prospettiva e ritaglia come per le foto. Senza questa opzione i PDF si trattano come scansioni già piane. Non vale con `conserva` né con `--senza-ritaglio`; `angoli.py` non legge i PDF |
 | `--senza-ritaglio` | tiene la foto intera: utile se il ritaglio automatico taglia una parte del foglio o se nella foto ci sono più fogli |
 | `--profilo atto-della-parte-penale` | bianco e nero 200 dpi: nel penale, atti formati personalmente dalle parti e depositati come atto principale (art. 15, lett. g, specifiche DGSIA 2024) |
 | `--rito ...` | controlla i limiti di peso e divide il PDF se necessario |

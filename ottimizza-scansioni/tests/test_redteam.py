@@ -476,6 +476,29 @@ class TestRedTeam2(unittest.TestCase):
             self.assertEqual(codice, 0, out)
             self.assertIn("in parte (1 su 2 pagine)", out)
 
+    def test_cerca_bordi_nei_pdf_che_contengono_foto(self):
+        """Prova reale: una scansione di WhatsApp (foto in un PDF) non veniva ritagliata."""
+        import img2pdf
+        sys.path.insert(0, str(QUI))
+        import make_fixture as F
+        with tempfile.TemporaryDirectory() as t:
+            cartella = Path(t)
+            F.genera(cartella / "fix", ["prospettiva"])
+            foto = cartella / "fix" / "prospettiva" / "ingresso.jpg"
+            pdf = cartella / "whatsapp.pdf"
+            pdf.write_bytes(img2pdf.convert([str(foto)], layout_fun=img2pdf.get_fixed_dpi_layout_fun((150, 150))))
+            esiti = {}
+            for nome, extra in (("senza", []), ("con", ["--cerca-bordi"])):
+                u = cartella / f"{nome}.pdf"
+                codice, out, _ = _esegui([str(pdf), "--uscita", str(u), "--senza-ocr"] + extra)
+                self.assertEqual(codice, 0, out)
+                r = json.loads(u.with_suffix(".rapporto.json").read_text(encoding="utf-8"))
+                esiti[nome] = r["pagine"][0]["prospettiva"]
+            self.assertEqual(esiti, {"senza": "non richiesta", "con": "corretta"})
+            for extra in (["--profilo", "conserva"], ["--senza-ritaglio"]):
+                codice, out, _ = _esegui([str(pdf), "--uscita", str(cartella / "x.pdf"), "--cerca-bordi"] + extra)
+                self.assertEqual(codice, 2, out)
+
     def test_suggerimento_bianco_e_nero_se_tutto_grigio(self):
         """Prova reale: una fotocopia di sentenza andava tutta in grigio (10 volte più pesante)."""
         import cv2
@@ -581,7 +604,8 @@ class TestFinestra(unittest.TestCase):
         import app
         for profilo, _ in app.PROFILI:
             for modalita, _ in app.MODALITA:
-                argv = app.comando(["a.png"], profilo, "civile", modalita, anteprima=False, senza_ritaglio=True)
+                argv = app.comando(["a.png"], profilo, "civile", modalita, anteprima=False,
+                                   senza_ritaglio=modalita == "bn", cerca_bordi=True)
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     args = ottimizza._analizza_argomenti(argv[2:])
                 self.assertEqual(args.profilo, profilo)
@@ -589,6 +613,7 @@ class TestFinestra(unittest.TestCase):
                     self.assertEqual(args.modalita, "auto", (profilo, modalita))
                 if profilo == "conserva":
                     self.assertFalse(args.senza_ritaglio)
+                self.assertEqual(args.cerca_bordi, profilo != "conserva" and modalita != "bn")
         self.assertEqual({k for k, _ in app.PROFILI}, set(ottimizza.PROFILI))
         self.assertEqual({k for k, _ in app.RITI}, set(ottimizza.RITI))
         with self.assertRaises(ValueError):

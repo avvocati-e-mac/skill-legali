@@ -45,6 +45,7 @@ ESTENSIONI = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".webp
 
 def comando(file: list[str], profilo: str = "deposito", rito: str = "nessuno", modalita: str = "auto",
             anteprima: bool = True, senza_ritaglio: bool = False, senza_ocr: bool = False,
+            cerca_bordi: bool = False,
             python: str | None = None) -> list[str]:
     """La riga di comando di ottimizza.py che corrisponde alle scelte della finestra."""
     if not file:
@@ -55,6 +56,8 @@ def comando(file: list[str], profilo: str = "deposito", rito: str = "nessuno", m
         argv += ["--modalita", modalita]
     if senza_ritaglio and profilo != "conserva":
         argv.append("--senza-ritaglio")
+    if cerca_bordi and profilo != "conserva" and not senza_ritaglio:
+        argv.append("--cerca-bordi")
     if senza_ocr:
         argv.append("--senza-ocr")
     if anteprima:
@@ -164,6 +167,9 @@ def avvia() -> int:
     ttk.Checkbutton(corpo, text="Mostra l'anteprima prima/dopo", variable=con_anteprima).pack(anchor="w", pady=(10, 0))
     ttk.Checkbutton(corpo, text="Non ritagliare il foglio (tieni la foto intera)",
                     variable=senza_ritaglio).pack(anchor="w")
+    cerca_bordi = tk.BooleanVar(value=False)
+    ttk.Checkbutton(corpo, text="Il PDF contiene foto (es. scansioni di WhatsApp): cerca i bordi del foglio",
+                    variable=cerca_bordi).pack(anchor="w")
 
     azioni = ttk.Frame(corpo)
     azioni.pack(anchor="w", pady=10)
@@ -227,10 +233,14 @@ def avvia() -> int:
         if not scelti:
             scrivi("Scegli prima almeno un file.\n")
             return
-        argv = comando(list(scelti), profilo(), rito(), modalita(), con_anteprima.get(), senza_ritaglio.get())
+        argv = comando(list(scelti), profilo(), rito(), modalita(), con_anteprima.get(), senza_ritaglio.get(),
+                       cerca_bordi=cerca_bordi.get())
         uscita.configure(state="normal")
         uscita.delete("1.0", "end")
         uscita.configure(state="disabled")
+        if cerca_bordi.get() and (profilo() == "conserva" or senza_ritaglio.get()):
+            scrivi("Nota: «cerca i bordi» non si usa con il profilo Conserva né con «Non ritagliare»: "
+                   "non viene applicato.\n")
         pulsante.configure(state="disabled", text="In corso…")
         apri.configure(state="disabled")
         stato.configure(text="Elaborazione in corso: può richiedere qualche minuto…")
