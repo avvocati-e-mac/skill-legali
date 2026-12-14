@@ -609,3 +609,57 @@ class TestFinestra(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout)
             self.assertTrue(png.with_name(png.stem + ".ottimizzato.pdf").exists())
             self.assertNotIn(NOME_SENSIBILE, r.stdout + r.stderr)
+
+
+class TestCollegamento(unittest.TestCase):
+    """Il collegamento sul desktop avvia proprio quel Python e quell'app, anche con percorsi difficili."""
+
+    def _app_finta(self, cartella: Path) -> Path:
+        nome = "Studio legale à l'«test» $x"
+        if os.name != "nt":
+            nome += ' a"b\\c `d`'   # virgolette, barra rovesciata e apici inversi: leciti su macOS e Linux
+        d = cartella / nome
+        d.mkdir()
+        app = d / "app.py"
+        app.write_text("print('avviata')\n", encoding="utf-8")
+        return app
+
+    def test_macos_e_linux(self):
+        import subprocess
+        import crea_collegamento as C
+        with tempfile.TemporaryDirectory() as t:
+            app = self._app_finta(Path(t))
+            dest = C.crea_macos(Path(t), sys.executable, app)
+            script = dest / "Contents" / "MacOS" / "ottimizza-scansioni"
+            self.assertTrue((dest / "Contents" / "Info.plist").exists())
+            if os.name != "nt":
+                r = subprocess.run([str(script)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.stdout.strip(), "avviata", r.stderr)
+            with self.assertRaises(C.Errore):
+                C.crea_macos(Path(t), sys.executable, app)
+            C.crea_macos(Path(t), sys.executable, app, sostituisci=True)
+            lanciatore = C.crea_linux(Path(t), sys.executable, app)
+            riga = next(r for r in lanciatore.read_text(encoding="utf-8").splitlines() if r.startswith("Exec="))
+            # Lettura secondo la specifica freedesktop, nei due livelli: prima il valore
+            # stringa (\\ diventa \), poi gli argomenti tra "" con \\ \" \` \$ protetti.
+            import re
+            valore = re.sub(r"\\(.)", lambda m: {"s": " ", "n": "\n", "t": "\t", "r": "\r"}.get(
+                m.group(1), m.group(1) if m.group(1) == "\\" else "\\" + m.group(1)), riga[5:])
+            argomenti = [re.sub(r'\\([\\"`$])', r"\1", m).replace("%%", "%")
+                         for m in re.findall(r'"((?:[^"\\]|\\.)*)"', valore)]
+            self.assertEqual(argomenti, [sys.executable, str(app)])
+
+    def test_comando_windows_protegge_gli_apici(self):
+        import crea_collegamento as C
+        argv = C.comando_windows(Path(r"C:\Users\a\Desktop\x.lnk"), r"C:\Py\pythonw.exe",
+                                 Path(r"C:\Skill dell'avvocato\app.py"))
+        self.assertEqual(argv[:4], ["powershell", "-NoProfile", "-NonInteractive", "-Command"])
+        self.assertIn("'\"C:\\Skill dell''avvocato\\app.py\"'", argv[4])
+
+    @unittest.skipUnless(os.name == "nt", "solo Windows")
+    def test_windows_crea_il_collegamento(self):
+        import crea_collegamento as C
+        with tempfile.TemporaryDirectory() as t:
+            app = self._app_finta(Path(t))
+            dest = C.crea_windows(Path(t), sys.executable, app)
+            self.assertTrue(dest.exists())
