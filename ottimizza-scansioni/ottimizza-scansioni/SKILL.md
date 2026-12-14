@@ -80,8 +80,9 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
 3. **Analisi preliminare** (consigliata): esegui o fai eseguire lo stesso comando con
    `--analizza`. Non crea file: prova fino a 3 pagine e stampa il peso stimato in
    automatico, bianco e nero, grigio e colore e la riga «Opzioni consigliate»; quando
-   consiglia il bianco e nero, elenca anche le pagine del campione con colore o tratti
-   grigi. Le stime riguardano il profilo deposito, senza testo ricercabile: proponi solo
+   consiglia il bianco e nero, consiglia in grigio le pagine del campione con colore o
+   tratti grigi (`--modalita-pagina N:grigio`), perché in bianco e nero i tratti deboli
+   possono sparire. Le stime riguardano il profilo deposito, senza testo ricercabile: proponi solo
    opzioni compatibili con il profilo scelto e lascia decidere l'utente, ricordando di
    guardare le pagine indicate se sceglie il bianco e nero.
 4. **Esegui o fai eseguire** il comando (vedi sotto).

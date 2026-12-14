@@ -47,6 +47,7 @@ ESTENSIONI = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".webp
 def comando(file: list[str], profilo: str = "deposito", rito: str = "nessuno", modalita: str = "auto",
             anteprima: bool = True, senza_ritaglio: bool = False, senza_ocr: bool = False,
             cerca_bordi: bool = False, analizza: bool = False,
+            pagine_grigio: list[int] | None = None, pagine_colore: list[int] | None = None,
             python: str | None = None) -> list[str]:
     """La riga di comando di ottimizza.py che corrisponde alle scelte della finestra."""
     if not file:
@@ -57,6 +58,11 @@ def comando(file: list[str], profilo: str = "deposito", rito: str = "nessuno", m
     # «conserva» e i profili a modalità fissa non accettano una modalità forzata.
     if modalita != "auto" and profilo in ("deposito",):
         argv += ["--modalita", modalita]
+    if profilo == "deposito":   # colore per pagina: solo dove il profilo lo consente
+        for n in sorted(set(pagine_grigio or [])):
+            argv += ["--modalita-pagina", f"{n}:grigio"]
+        for n in sorted(set(pagine_colore or []) - set(pagine_grigio or [])):
+            argv += ["--modalita-pagina", f"{n}:colore"]
     if senza_ritaglio and profilo != "conserva":
         argv.append("--senza-ritaglio")
     if cerca_bordi and profilo != "conserva" and not senza_ritaglio:
@@ -76,11 +82,41 @@ def comando_angoli(file: list[str], python: str | None = None) -> list[str]:
     return [python or sys.executable, str(ANGOLI), *scelti]
 
 
+def pagine_da_testo(testo: str) -> list[int]:
+    """«1, 3-5» -> [1, 3, 4, 5]. ValueError se il testo non è un elenco di pagine."""
+    pagine: set[int] = set()
+    for pezzo in re.split(r"[,;\s]+", testo.strip()):
+        if not pezzo:
+            continue
+        m = re.fullmatch(r"(\d{1,4})(?:[-–](\d{1,4}))?", pezzo)
+        if not m:
+            raise ValueError(f"«{pezzo}» non è un numero di pagina")
+        a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+        if a < 1 or b < a or b - a > 2000:
+            raise ValueError(f"«{pezzo}» non è un intervallo valido")
+        pagine.update(range(a, b + 1))
+    return sorted(pagine)
+
+
+def pagine_da_testo_o_vuoto(testo: str) -> list[int]:
+    try:
+        return pagine_da_testo(testo)
+    except ValueError:
+        return []
+
+
+def consigli_senza_pagine_a_colori(c: dict, testo_colore: str) -> dict:
+    """Le pagine che l'utente ha già scelto a colori restano a colori: non si consigliano in grigio."""
+    gia = set(pagine_da_testo_o_vuoto(testo_colore))
+    return {**c, "grigio": [n for n in c.get("grigio", []) if n not in gia]} if c else c
+
+
 def consigli_da_riepilogo(testo: str) -> dict:
     """Dalla riga «Opzioni consigliate: ...» dell'analisi, le scelte da precompilare."""
     for riga in testo.splitlines():
         if riga.startswith("Opzioni consigliate:"):
-            return {"bn": "--modalita bn" in riga, "cerca_bordi": "--cerca-bordi" in riga}
+            return {"bn": "--modalita bn" in riga, "cerca_bordi": "--cerca-bordi" in riga,
+                    "grigio": [int(n) for n in re.findall(r"--modalita-pagina (\d+):grigio", riga)]}
     return {}
 
 
@@ -102,6 +138,8 @@ def scelte_da_consigli(c: dict, profilo: str, senza_ritaglio: bool) -> tuple[str
         esclusi.append("cerca i bordi (non con Conserva né con «Non ritagliare»)")
     if c["bn"] and colore == "bn":
         applicati.append("bianco e nero")
+        if c.get("grigio"):
+            applicati.append("in grigio le pagine " + ", ".join(map(str, c["grigio"])))
     if c["cerca_bordi"] and bordi:
         applicati.append("cerca i bordi")
     msg = ("Impostato dall'analisi: " + ", ".join(applicati) + "." if applicati
@@ -219,6 +257,15 @@ def avvia() -> int:
     profilo = tendina("2. Profilo", PROFILI)
     rito = tendina("3. Rito (controlla il peso massimo del deposito)", RITI)
     modalita = tendina("4. Colore (solo per il profilo Deposito)", MODALITA)
+    riga_pagine = ttk.Frame(corpo)
+    riga_pagine.pack(anchor="w", pady=(4, 0))
+    ttk.Label(riga_pagine, text="Pagine in grigio:").pack(side="left")
+    campo_grigio = tk.StringVar()
+    ttk.Entry(riga_pagine, textvariable=campo_grigio, width=14).pack(side="left", padx=(4, 12))
+    ttk.Label(riga_pagine, text="Pagine a colori:").pack(side="left")
+    campo_colore = tk.StringVar()
+    ttk.Entry(riga_pagine, textvariable=campo_colore, width=14).pack(side="left", padx=4)
+    ttk.Label(corpo, text="es. «1, 3-4»: valgono sulle altre scelte di colore (solo profilo Deposito)").pack(anchor="w")
 
     con_anteprima = tk.BooleanVar(value=True)
     senza_ritaglio = tk.BooleanVar(value=False)
@@ -292,10 +339,12 @@ def avvia() -> int:
                     elif in_analisi[0] == "angoli":
                         stato.configure(text="Angoli registrati: ora premi Ottimizza (senza «Non ritagliare»).")
                     elif in_analisi[0]:
-                        colore, bordi, msg = scelte_da_consigli(
-                            consigli_da_riepilogo("".join(testo_lavoro)), profilo(), senza_ritaglio.get())
+                        c = consigli_senza_pagine_a_colori(consigli_da_riepilogo("".join(testo_lavoro)),
+                                                           campo_colore.get())
+                        colore, bordi, msg = scelte_da_consigli(c, profilo(), senza_ritaglio.get())
                         if colore is not None:
                             modalita.imposta(colore)
+                            campo_grigio.set(", ".join(map(str, c.get("grigio", []))) if colore == "bn" else "")
                         if bordi is not None:
                             cerca_bordi.set(bordi)
                         stato.configure(text=msg)
@@ -318,13 +367,26 @@ def avvia() -> int:
         if not scelti:
             scrivi("Scegli prima almeno un file.\n")
             return
+        try:
+            grigio, colore = pagine_da_testo(campo_grigio.get()), pagine_da_testo(campo_colore.get())
+        except ValueError as e:
+            scrivi(f"Pagine indicate non valide: {e}.\n")
+            return
+        doppie = sorted(set(grigio) & set(colore))
+        if doppie:
+            scrivi("Le pagine " + ", ".join(map(str, doppie)) + " sono sia in «Pagine in grigio» sia in "
+                   "«Pagine a colori»: tienile in uno solo dei due campi.\n")
+            return
         argv = comando(list(scelti), profilo(), rito(), modalita(), con_anteprima.get(), senza_ritaglio.get(),
-                       cerca_bordi=cerca_bordi.get(), analizza=solo_analisi)
+                       cerca_bordi=cerca_bordi.get(), analizza=solo_analisi,
+                       pagine_grigio=grigio, pagine_colore=colore)
         in_analisi[0] = solo_analisi
         testo_lavoro.clear()
         uscita.configure(state="normal")
         uscita.delete("1.0", "end")
         uscita.configure(state="disabled")
+        if (grigio or colore) and profilo() != "deposito" and not solo_analisi:
+            scrivi("Nota: il colore per pagina vale solo con il profilo Deposito: non viene applicato.\n")
         if not solo_analisi and cerca_bordi.get() and (profilo() == "conserva" or senza_ritaglio.get()):
             scrivi("Nota: «cerca i bordi» non si usa con il profilo Conserva né con «Non ritagliare»: "
                    "non viene applicato.\n")

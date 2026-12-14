@@ -1418,6 +1418,7 @@ def analizza(file: list[Path], m) -> dict:
     pesi = {"auto": 0, "bn": 0, "grigio": 0, "colore": 0}
     scelte_auto: list[str] = []
     da_guardare: list[str] = []
+    pagine_prudenti: list[int] = []
     indice = 0
     for g in itera_pagine(file, m, set(campione)):
         # Indice a parte: zip ed enumerate tratterrebbero la pagina precedente nella loro tupla
@@ -1429,6 +1430,7 @@ def analizza(file: list[Path], m) -> dict:
         scelte_auto.append(auto.modalita)
         if auto.modalita != "bn":
             da_guardare.append(f"{numero} ({'colore' if auto.modalita == 'colore' else 'tratti grigi'})")
+            pagine_prudenti.append(numero)
         pesi["auto"] += len(auto.dati)
         for modalita in ("bn", "grigio", "colore"):
             pesi[modalita] += len(auto.dati) if modalita == auto.modalita else \
@@ -1439,6 +1441,10 @@ def analizza(file: list[Path], m) -> dict:
     consigli: list[str] = ["--cerca-bordi"] if cerca else []
     if stime["bn"] * 3 <= stime["auto"]:
         consigli += ["--modalita", "bn"]
+        # Le pagine del campione con colore o tratti grigi restano in grigio: il bianco e
+        # nero può cancellare i tratti deboli (prova reale: testo sotto un'ombra sparito).
+        for n in pagine_prudenti:
+            consigli += ["--modalita-pagina", f"{n}:grigio"]
     return {"pagine": totale, "provate": len(campione), "stime": stime, "scelte_auto": scelte_auto,
             "da_guardare": da_guardare, "pdf_provati": provati, "pdf_con_bordi": bordi,
             "con_angoli_a_mano": manuali,
@@ -1465,9 +1471,9 @@ def stampa_analisi(a: dict) -> None:
         print("Il bianco e nero pesa molto meno: va bene se il documento è solo testo stampato. "
               "Con annotazioni a matita o timbri e firme da conservare in colore, resta su automatico.")
         if a["da_guardare"]:
-            print("Pagine da guardare prima di scegliere il bianco e nero: " + ", ".join(a["da_guardare"])
-                  + ". Se in bianco e nero si leggono male, rifai solo quelle in grigio o a colori "
-                  "(dal Terminale: --modalita-pagina N:grigio).")
+            print("Consiglio queste pagine in grigio, perché in bianco e nero i tratti deboli possono "
+                  "sparire (se conta il colore, sceglile a colori): " + ", ".join(a["da_guardare"])
+                  + ". Le pagine non provate vanno guardate nell'anteprima.")
     print("Opzioni consigliate: " + (" ".join(a["consigli"]) if a["consigli"] else "nessuna (va bene così)"))
     print("Le stime valgono per il profilo deposito, senza il testo ricercabile, che aggiunge poco.")
 

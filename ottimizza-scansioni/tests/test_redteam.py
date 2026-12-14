@@ -501,6 +501,7 @@ class TestRedTeam2(unittest.TestCase):
 
     def test_analizza_consiglia_senza_creare_file(self):
         """Pre-scansione: misure e consigli, nessun file scritto o modificato, nessun nome a video."""
+        import cv2
         import hashlib
         import img2pdf
         import pikepdf
@@ -575,6 +576,18 @@ class TestRedTeam2(unittest.TestCase):
             self.assertNotIn(".log", out)
             self.assertEqual(stato(cartella), prima)   # nessun file creato o modificato
             self.assertEqual(list(cartella.glob(".ottimizza-in-corso-*")), [])
+            # Testo con timbro rosso: consiglia bn ma la pagina col timbro in grigio (prova reale:
+            # in bianco e nero i tratti deboli sotto un'ombra erano spariti)
+            F.genera(cartella / "fix2", ["timbro_firma"])
+            tim = cartella / "fix2" / "timbro_firma" / "ingresso.jpg"
+            tpdf = cartella / "timbro.pdf"
+            tpdf.write_bytes(img2pdf.convert([str(tim)], layout_fun=dpi))
+            codice, out, _ = _esegui([str(tpdf), "--analizza"])
+            self.assertEqual(codice, 0, out)
+            riga = next(r for r in out.splitlines() if r.startswith("Opzioni consigliate:"))
+            self.assertIn("--modalita bn", riga, out)
+            self.assertIn("--modalita-pagina 1:grigio", riga)
+            self.assertIn("Consiglio queste pagine in grigio", out)
 
     def test_analizza_decodifica_solo_le_pagine_campione(self):
         import img2pdf
@@ -798,10 +811,40 @@ class TestFinestra(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertTrue(ottimizza._analizza_argomenti(argv[2:]).analizza)
         self.assertEqual(app.consigli_da_riepilogo("Peso...\nOpzioni consigliate: --cerca-bordi --modalita bn"),
-                         {"bn": True, "cerca_bordi": True})
+                         {"bn": True, "cerca_bordi": True, "grigio": []})
         self.assertEqual(app.consigli_da_riepilogo("Opzioni consigliate: nessuna (va bene così)"),
-                         {"bn": False, "cerca_bordi": False})
+                         {"bn": False, "cerca_bordi": False, "grigio": []})
         self.assertEqual(app.consigli_da_riepilogo("Errore: qualcosa"), {})
+
+    def test_colore_per_pagina(self):
+        """Prova reale: in bianco e nero il testo sotto un'ombra è sparito a pagina 6.
+        La finestra permette pagine in grigio o a colori, precompilate dall'analisi."""
+        import app
+        self.assertEqual(app.pagine_da_testo(" 6, 1;3-4 "), [1, 3, 4, 6])
+        self.assertEqual(app.pagine_da_testo(""), [])
+        for male in ("a", "0", "5-3", "1-99999"):
+            with self.subTest(male), self.assertRaises(ValueError):
+                app.pagine_da_testo(male)
+        argv = app.comando(["a.pdf"], "deposito", "nessuno", "bn", False, False,
+                           pagine_grigio=[6, 1], pagine_colore=[3, 6])
+        self.assertEqual(argv[argv.index("--modalita") + 1], "bn")
+        coppie = [argv[i + 1] for i, x in enumerate(argv) if x == "--modalita-pagina"]
+        self.assertEqual(coppie, ["1:grigio", "6:grigio", "3:colore"])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            ottimizza._analizza_argomenti(argv[2:])
+        argv = app.comando(["a.pdf"], "fedele", "nessuno", "auto", False, False, pagine_grigio=[2])
+        self.assertNotIn("--modalita-pagina", argv)
+        c = app.consigli_da_riepilogo("Opzioni consigliate: --modalita bn --modalita-pagina 1:grigio "
+                                      "--modalita-pagina 6:grigio")
+        self.assertEqual(c["grigio"], [1, 6])
+        # Pagina 6 già scelta a colori dall'utente: resta a colori, in grigio solo la 1
+        c = app.consigli_senza_pagine_a_colori(c, "6")
+        self.assertEqual(c["grigio"], [1])
+        colore, _, msg = app.scelte_da_consigli(c, "deposito", False)
+        self.assertEqual(colore, "bn")
+        self.assertIn("in grigio le pagine 1", msg)
+        self.assertNotIn("6", msg)
+        self.assertEqual(app.consigli_senza_pagine_a_colori({}, "6"), {})
 
     def test_scelte_dopo_l_analisi(self):
         import app
