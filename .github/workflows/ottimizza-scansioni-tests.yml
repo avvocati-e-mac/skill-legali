@@ -52,10 +52,27 @@ jobs:
           "$dir" | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: Show what the skill sees
         run: python ottimizza-scansioni/ottimizza-scansioni/scripts/check_environment.py
-      - name: Run tests
+      # Struttura, sicurezza e angoli: devono passare, altrimenti la CI è rossa.
+      # Un passo per comando: su Windows PowerShell un errore di un comando intermedio
+      # potrebbe essere coperto dal successivo.
+      - name: Run required tests (structure)
+        run: python -B -m unittest discover -s ottimizza-scansioni/tests -p "test_struttura.py" -v
+      - name: Run required tests (red team)
+        if: ${{ !cancelled() }}
+        run: python -B -m unittest discover -s ottimizza-scansioni/tests -p "test_redteam.py" -v
+      - name: Run required tests (corners)
+        if: ${{ !cancelled() }}
+        run: python -B -m unittest discover -s ottimizza-scansioni/tests -p "test_angoli.py" -v
+      # Test di accettazione preregistrati (PREREGISTRAZIONE.md): gli esiti si riportano così
+      # come sono, senza rincorrerli. Alcuni falliscono per la variabilità dell'OCR sui codici
+      # con caratteri confondibili (rischio residuo dichiarato): non bloccano la CI, ma il loro
+      # esito resta visibile nel log e nei fogli visivi. Scelta approvata dal maintainer il 14/12/2026.
+      - name: Run preregistered acceptance tests (reported, not blocking)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
         env:
           OTTIMIZZA_ESITI: ${{ runner.temp }}/esiti
-        run: python -B -m unittest discover -s ottimizza-scansioni/tests -v
+        run: python -B -m unittest discover -s ottimizza-scansioni/tests -p "test_accettazione.py" -v
       - name: Keep the visual sheets
         if: always()
         uses: actions/upload-artifact@v4

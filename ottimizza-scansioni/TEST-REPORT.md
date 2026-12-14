@@ -1,10 +1,10 @@
 # TEST-REPORT — ottimizza-scansioni
 
-Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a `main`.
+Stato al 14 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a `main`.
 
 ## In breve
 
-- **Pagine sintetiche** (verità nota, soglie preregistrate in `PREREGISTRAZIONE.md`): 17/20 nell'esecuzione 3. Dopo le modifiche successive la suite completa dà 40/41 controlli superati. Fallisce il test 17 (fine a fine), già fallito nell'esecuzione 3: un codice con caratteri confondibili e un importo letti male dall'OCR.
+- **Pagine sintetiche** (verità nota, soglie preregistrate in `PREREGISTRAZIONE.md`): 17/20 nell'esecuzione 3. Al 13/12/2026 la suite completa dava 40/41 controlli superati. Al 14/12/2026 i test sono 71 e su questo Mac ne falliscono 2: il 4b (vedi sotto) e il 17 (fine a fine), già fallito nell'esecuzione 3: un codice con caratteri confondibili e un importo letti male dall'OCR.
   Il 14/12/2026 il test 4b (matita) è stato reso più severo, come chiedeva Astra.
   - **Cosa misura ora:** ogni tratto separatamente, senza i pixel vicini al testo nero, con 1 pixel di tolleranza sull'allineamento. La soglia del 60% resta quella preregistrata.
   - **Cosa ha fatto emergere:** un difetto vero. Il grigio a 200 dpi riduceva le sottolineature a matita al 33-38% del contrasto, mentre la foto d'ingresso ne conservava il 64-77%.
@@ -22,8 +22,8 @@ Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 | Area | Come | Esito |
 |---|---|---|
 | Funzioni della pipeline (prospettiva, raddrizzamento, luce, colore, compressione, OCR, limiti, originali intatti, riservatezza su stdout) | `tests/test_accettazione.py`, fogli visivi in `esiti/esecuzione-*` | vedi `esiti/esecuzione-3/INDICE.md` |
-| Angoli indicati a mano | `tests/test_angoli.py` | 3/3 |
-| Rilievi del red team (trasparenza, 16 bit, stderr senza percorsi, profilo penale, argomenti) | `tests/test_redteam.py` | 7/7 |
+| Angoli indicati a mano | `tests/test_angoli.py` | 7/7 (14/12/2026) |
+| Rilievi delle due revisioni di Astra (trasparenza, 16 bit, percorsi, profilo penale, argomenti, conserva, scritture, memoria, limiti) | `tests/test_redteam.py` | 33/33 (14/12/2026) |
 | Struttura, description ≤ 1024, archivio `.skill` allineato | `tests/test_struttura.py` | superato |
 | Foto reali | `tests/prova_reale.py`, `tests/prova_altri.py` | `esiti/reali-*` |
 | Controllo visivo | fogli di contatto guardati da Claude e da Filippo | annotazioni in `esiti/*/NOTE.md` |
@@ -59,21 +59,25 @@ Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 - La carta intestata gialla chiara può schiarirsi.
 - Con foto piccole e già molto compresse, il PDF può pesare più dell'originale: il programma lo segnala.
 - Il riconoscimento dei PDF nativi o firmati è euristico (rilievo 9 di Astra).
-- Rilievi di Astra ancora aperti:
-  - operazione non indivisibile sui file d'uscita (12);
-  - limite dei 50 file non applicato (13);
-  - anteprima ridotta, non adatta a controllare ogni cifra (14).
+- Rilievi 12, 13 e 14 della prima revisione di Astra: chiusi il 14/12/2026.
+  - **12:** pubblicazione dei risultati alla fine.
+  - **13:** controllo del numero di parti.
+  - **14:** l'anteprima è dichiarata adatta solo a ordine e ritagli.
 
 ## Sistemi operativi
 
 - **macOS**: provato a mano (questo Mac, Python 3.13 nell'ambiente uv).
 - **Windows e Linux**: solo nella CI GitHub Actions. **Non** sono provati con un'installazione reale da utente, né l'installazione con winget, né DocAligner, né la finestra `angoli.py`.
 - La CI su Windows usa Chocolatey per Tesseract, non winget come la guida, e può saltare i test di compressione (rilievo 10 di Astra).
-- **Stato della CI al 14/12/2026: rossa su tutti i sistemi.**
-  - **Ovunque:** fallisce il test 17, difetto noto. Dopo il commit del passaggio 3 fallirà anche il 4b, ovunque l'OCR non serve.
+- **Ultima CI osservata (commit `a1d00a6`, 14/12/2026, prima della divisione in due parti): rossa su tutti i sistemi.**
+  - **Ovunque:** fallisce il test 17, difetto noto. Dal commit `6f29dac` fallisce anche il 4b, che non usa l'OCR.
   - **macOS:** falliscono anche i test 8 e 9. Il Tesseract della CI legge un carattere in modo diverso: CER 0,0058 contro 0,0054, e il codice fittizio `COD. Oml-OnO-n0`.
   - **Linux:** falliva anche il test 10, perché mancava il decodificatore JBIG2 che il test usa per verificare il risultato. Dal 14/12/2026 la CI lo installa (`jbig2dec`).
-  - Questi fallimenti c'erano già il 13/12/2026: non dipendono dalle modifiche del 14/12. Le soglie dei test 8 e 9 non si cambiano: `PREREGISTRAZIONE.md` vieta di rincorrere i test dopo l'esecuzione 3 e indica la variabilità dell'OCR sui codici confondibili come rischio residuo. Quindi su macOS la CI resta rossa per questi due test finché il motivo non viene risolto.
+  - Questi fallimenti c'erano già il 13/12/2026: non dipendono dalle modifiche del 14/12. Le soglie dei test 8 e 9 non si cambiano: `PREREGISTRAZIONE.md` vieta di rincorrere i test dopo l'esecuzione 3 e indica la variabilità dell'OCR sui codici confondibili come rischio residuo. Dal 14/12/2026, su decisione del maintainer, la CI è divisa in due parti:
+    - **Bloccanti:** `test_struttura`, `test_redteam` e `test_angoli`, uno per passo. Devono passare, altrimenti la CI è rossa.
+    - **Non bloccanti:** **tutto** il modulo `test_accettazione`, comprese le verifiche su originali intatti, rifiuto dei PDF firmati o nativi e riservatezza sul terminale, non solo le misure dell'OCR. Gira anche se un passo bloccante fallisce. I suoi esiti si leggono nel log di ogni esecuzione e nei fogli visivi.
+
+    Una CI verde quindi **non** vuol dire che i test di accettazione sono superati: per quelli fanno fede il log della singola esecuzione e, per lo stato generale, questo resoconto.
 
 ## Cosa resta alla verifica umana
 
