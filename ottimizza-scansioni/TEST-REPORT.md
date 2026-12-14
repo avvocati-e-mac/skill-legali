@@ -4,7 +4,13 @@ Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 
 ## In breve
 
-- **Pagine sintetiche** (verità nota, soglie preregistrate in `PREREGISTRAZIONE.md`): 17/20 nell'esecuzione 3. Dopo le modifiche successive la suite completa dà 40/41 controlli superati. Fallisce il test 17 (fine a fine), già fallito nell'esecuzione 3: un codice con caratteri confondibili letto male dall'OCR.
+- **Pagine sintetiche** (verità nota, soglie preregistrate in `PREREGISTRAZIONE.md`): 17/20 nell'esecuzione 3. Dopo le modifiche successive la suite completa dà 40/41 controlli superati. Fallisce il test 17 (fine a fine), già fallito nell'esecuzione 3: un codice con caratteri confondibili e un importo letti male dall'OCR.
+  Il 14/12/2026 il test 4b (matita) è stato reso più severo, come chiedeva Astra.
+  - **Cosa misura ora:** ogni tratto separatamente, senza i pixel vicini al testo nero, con 1 pixel di tolleranza sull'allineamento. La soglia del 60% resta quella preregistrata.
+  - **Cosa ha fatto emergere:** un difetto vero. Il grigio a 200 dpi riduceva le sottolineature a matita al 33-38% del contrasto, mentre la foto d'ingresso ne conservava il 64-77%.
+  - **Correzione:** grigio a 300 dpi, qualità 70.
+  - **Risultato:** i tratti sono al 53-97%. Uno resta sotto il 60%, quindi **il test 4b fallisce ed è registrato come difetto aperto**. La soglia non è stata abbassata dopo aver visto i dati.
+  - **Costo in peso** sulle 176 foto reali: DocUNet +10%, SROIE +22%, StaVer invariato, Jung −6%.
 - **Foto reali DocUNet, taratura** (documenti 1–32, 64 foto; soglie in `PREREGISTRAZIONE-reali.md`):
   - solo automatico: R1 83%, R3 90%, R5 83%;
   - **con gli angoli indicati a mano** nelle 22 foto in cui il foglio non viene trovato: R1 **92%**, R2 +0,37, R3 **100%**, R4 100%, R6 64/64. **R5 resta sotto soglia (85%).**
@@ -42,6 +48,12 @@ Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 
 ## Limiti noti
 
+- **Rilievi di Astra ancora aperti dopo il 14/12/2026:**
+  - **Memoria:** le pagine si elaborano una alla volta. Ogni pagina ha un tetto di circa 150 milioni di pixel, calcolato sulla tela già ruotata, ma il conteggio non tiene conto delle copie intermedie che la libreria crea durante il calcolo. Le pagine già compresse restano tutte in memoria fino alla fine, quindi non c'è un limite complessivo.
+  - **Test della matita:** il 4b misura ogni tratto e controlla che la carta intorno non venga scurita. Non misura ancora la continuità lungo il tratto: un'interruzione breve può sfuggire alla media.
+  - **Scritture in cartelle condivise:** se due programmi scrivono contemporaneamente nella stessa cartella, non c'è coordinamento fra loro. Prima di cancellare un proprio file il programma verifica che sia ancora quello creato da lui, ma fra la verifica e la cancellazione resta un istante scoperto. Se non riesce a togliere un proprio file, anche una copia interrotta, lo segnala con un errore.
+  - **Prodotto consegnato (C6):** il test 17 controlla ora il testo incorporato nel PDF e i suoi dati critici. Il test 18 sull'ingrandimento Lanczos misura però una trasformazione separata, non il PDF prodotto. Altri test (colore, risoluzione) misurano ancora l'immagine e non il testo del PDF.
+
 - Scrittura a mano in ombre molto scure: può sbiadire. In quel caso usare il profilo `fedele`.
 - Fogli piegati o accartocciati: la pagina resta ondulata.
 - La carta intestata gialla chiara può schiarirsi.
@@ -57,6 +69,11 @@ Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 - **macOS**: provato a mano (questo Mac, Python 3.13 nell'ambiente uv).
 - **Windows e Linux**: solo nella CI GitHub Actions. **Non** sono provati con un'installazione reale da utente, né l'installazione con winget, né DocAligner, né la finestra `angoli.py`.
 - La CI su Windows usa Chocolatey per Tesseract, non winget come la guida, e può saltare i test di compressione (rilievo 10 di Astra).
+- **Stato della CI al 14/12/2026: rossa su tutti i sistemi.**
+  - **Ovunque:** fallisce il test 17, difetto noto. Dopo il commit del passaggio 3 fallirà anche il 4b, ovunque l'OCR non serve.
+  - **macOS:** falliscono anche i test 8 e 9. Il Tesseract della CI legge un carattere in modo diverso: CER 0,0058 contro 0,0054, e il codice fittizio `COD. Oml-OnO-n0`.
+  - **Linux:** fallisce anche il test 10, perché manca il decodificatore JBIG2 che il test usa per verificare il risultato.
+  - Questi tre fallimenti c'erano già il 13/12/2026: non dipendono dalle modifiche del 14/12. Vanno ancora corretti.
 
 ## Cosa resta alla verifica umana
 

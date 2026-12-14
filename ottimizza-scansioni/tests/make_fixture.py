@@ -184,6 +184,7 @@ def pagina(seed: int, *, font_px: int = 42, passo: int = 94, max_righe: int = 28
         d.line([(xc, yc), (xc + 50, yc + 50)], fill=grigio, width=2)
         d.line([(xc + 50, yc), (xc, yc + 50)], fill=grigio, width=2)
         tutti.append([xc, yc, xc + 50, yc + 50])
+        maschere["matita_tratti"] = [[int(t[0]) - 2, int(t[1]) - 2, int(t[2]) + 2, int(t[3]) + 2] for t in tutti]
         maschere["matita"] = _bbox_unione([[int(a) - 2 for a in t[:2]] + [int(a) + 2 for a in t[2:]]
                                            for t in tutti])
     if "timbro" in elementi:
@@ -209,7 +210,7 @@ def pagina(seed: int, *, font_px: int = 42, passo: int = 94, max_righe: int = 28
 
     def interseca(a, b):
         return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
-    zone = [z for z in zone if not any(interseca(z, m) for m in maschere.values())]
+    zone = [z for z in zone if not any(interseca(z, m) for k, m in maschere.items() if k != "matita_tratti")]
     assert len(zone) >= 4
 
     testo = "\n".join(righe)

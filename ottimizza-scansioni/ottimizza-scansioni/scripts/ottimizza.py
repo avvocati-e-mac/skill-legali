@@ -17,6 +17,7 @@ nativo); 4 file d'uscita già esistente; 5 componenti mancanti; 1 errore interno
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -39,13 +40,18 @@ MARCA = "ottimizza-scansioni"
 
 ESTENSIONI_IMMAGINE = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp", ".heic", ".heif"}
 MM_PER_POLLICE = 25.4
+# Oltre questo numero di pixel per pagina (circa un A0 a 300 dpi) la memoria diventa un
+# rischio: le immagini si rifiutano, le pagine dei PDF si leggono a risoluzione ridotta.
+PIXEL_MASSIMI = 150_000_000
 LATO_CORTO_A4_MM = 210.0
 
 # Profili di elaborazione. I valori sono spiegati in references/profili-e-parametri.md.
 PROFILI = {
     "deposito": {
-        "dpi": {"bn": 300, "grigio": 200, "colore": 250},
-        "qualita_jpeg": {"grigio": 80, "colore": 75},
+        # Grigio a 300 dpi: lo si sceglie proprio per matita e tratti tenui, che a 200 dpi
+        # perdevano metà del contrasto (prova del 14/12/2026); qualità 70 limita il peso.
+        "dpi": {"bn": 300, "grigio": 300, "colore": 250},
+        "qualita_jpeg": {"grigio": 70, "colore": 75},
         "correggi_luce": True,
         "modalita_fissa": None,
     },
@@ -113,6 +119,12 @@ def _importa_dipendenze():
         raise ErroreUtente(
             "mancano componenti Python: " + ", ".join(mancanti)
             + ". Esegui check_environment.py e segui references/installazione.md", 5)
+    # Il limite di Pillow (con un avviso a video sotto la soglia) è sostituito dal nostro,
+    # controllato prima di decodificare ogni immagine.
+    from PIL import Image  # noqa: PLC0415
+    import warnings  # noqa: PLC0415
+    Image.MAX_IMAGE_PIXELS = PIXEL_MASSIMI
+    warnings.simplefilter("error", Image.DecompressionBombWarning)
     return moduli
 
 
@@ -232,14 +244,15 @@ def prima_pagina_rgb(p: Path):
         return _in_rgb(ImageOps.exif_transpose(im.copy()), Image, np)
 
 
-def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
+def _leggi_immagine(p: Path, n: int, m):
     Image, ImageOps = m["PIL"].Image, __import__("PIL.ImageOps", fromlist=["ImageOps"])
     np, cv2 = m["numpy"], m["cv2"]
     _registra_heic(p)
-    pagine = []
     with Image.open(p) as im:
         indice = 0
         while True:
+            if im.size[0] * im.size[1] > PIXEL_MASSIMI:
+                raise ErroreUtente("un'immagine è troppo grande da elaborare (oltre 150 milioni di pixel)")
             fotogramma = ImageOps.exif_transpose(im.copy())
             dpi = fotogramma.info.get("dpi") or im.info.get("dpi")
             dpi_val = float(dpi[0]) if dpi and dpi[0] and dpi[0] > 1 else None
@@ -251,14 +264,13 @@ def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
             if indice == 0:
                 from angoli import leggi_angoli  # noqa: PLC0415
                 manuali, avviso = leggi_angoli(p, rgb.shape[1], rgb.shape[0])
-            pagine.append(PaginaGrezza(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), dpi_val, origine, n,
-                                       manuali, avviso))
+            yield PaginaGrezza(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), dpi_val, origine, n, manuali, avviso)
+            del rgb, fotogramma
             indice += 1
             try:
                 im.seek(indice)
             except EOFError:
                 break
-    return pagine
 
 
 def controlla_pdf(p: Path, m) -> None:
@@ -301,28 +313,52 @@ def controlla_pdf(p: Path, m) -> None:
         doc.close()
 
 
-def _leggi_pdf(p: Path, n: int, m) -> list[PaginaGrezza]:
+def _leggi_pdf(p: Path, n: int, m):
     controlla_pdf(p, m)
     pdfium, np, cv2 = m["pypdfium2"], m["numpy"], m["cv2"]
     doc = pdfium.PdfDocument(str(p))
-    pagine = []
     try:
         for i in range(len(doc)):
-            immagine = doc[i].render(scale=300 / 72).to_pil().convert("RGB")
-            pagine.append(PaginaGrezza(cv2.cvtColor(np.array(immagine), cv2.COLOR_RGB2BGR), 300.0, "pdf", n))
+            larghezza, altezza = doc[i].get_size()          # in punti
+            dpi = 300.0
+            pixel = larghezza * altezza * (dpi / 72) ** 2
+            if pixel > PIXEL_MASSIMI:                       # pagina enorme: risoluzione ridotta
+                dpi = 0.99 * 72 * math.sqrt(PIXEL_MASSIMI / (larghezza * altezza))
+            if dpi < 50:
+                raise ErroreUtente("una pagina del PDF è troppo grande da elaborare")
+            immagine = doc[i].render(scale=dpi / 72).to_pil().convert("RGB")
+            yield PaginaGrezza(cv2.cvtColor(np.array(immagine), cv2.COLOR_RGB2BGR), dpi, "pdf", n)
+            del immagine
     finally:
         doc.close()
-    return pagine
+
+
+def itera_pagine(file: list[Path], m):
+    """Le pagine una alla volta: in memoria c'è sempre una sola pagina a piena risoluzione."""
+    for n, p in enumerate(file, start=1):
+        if p.suffix.lower() == ".pdf":
+            yield from _leggi_pdf(p, n, m)
+        else:
+            yield from _leggi_immagine(p, n, m)
 
 
 def leggi_pagine(file: list[Path], m) -> list[PaginaGrezza]:
-    pagine: list[PaginaGrezza] = []
-    for n, p in enumerate(file, start=1):
+    return list(itera_pagine(file, m))
+
+
+def conta_pagine(file: list[Path], m) -> int:
+    """Numero di pagine senza decodificare le immagini (serve per i controlli iniziali)."""
+    totale = 0
+    for p in file:
         if p.suffix.lower() == ".pdf":
-            pagine.extend(_leggi_pdf(p, n, m))
+            controlla_pdf(p, m)
+            with m["pikepdf"].open(p) as pdf:
+                totale += len(pdf.pages)
         else:
-            pagine.extend(_leggi_immagine(p, n, m))
-    return pagine
+            _registra_heic(p)
+            with m["PIL"].Image.open(p) as im:
+                totale += getattr(im, "n_frames", 1)
+    return totale
 
 
 # ---------------------------------------------------------------------------
@@ -767,7 +803,9 @@ class PaginaElaborata:
 
 
 def _dpi_stimati(pagina: PaginaGrezza, larghezza_px: float, altezza_px: float, avvisi: list[str]) -> float:
-    if pagina.dpi_dichiarati and pagina.origine in {"scansione", "pdf"} and pagina.dpi_dichiarati >= 100:
+    # Le pagine dei PDF hanno dpi certi (anche se ridotti per le pagine enormi)
+    if pagina.dpi_dichiarati and (pagina.origine == "pdf"
+                                  or (pagina.origine == "scansione" and pagina.dpi_dichiarati >= 100)):
         return pagina.dpi_dichiarati
     lato_corto = min(larghezza_px, altezza_px)
     avvisi.append("dimensione reale stimata come A4")
@@ -868,6 +906,18 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         if profilo["modalita_fissa"] == "bn" and dpi < 200:
             violazione = f"{dpi} dpi, sotto i 200 richiesti per gli atti della parte nel penale"
 
+    # Limite di memoria anche dopo l'ingrandimento: una pagina enorme letta a dpi ridotti
+    # non deve tornare oltre PIXEL_MASSIMI quando la si porta ai dpi del profilo.
+    # Area della tela dopo la rotazione (rettangolo che contiene la pagina ruotata), a scala 1.
+    c, s_ = abs(math.cos(math.radians(angolo))), abs(math.sin(math.radians(angolo)))
+    tela = (larghezza * c + altezza * s_) * (larghezza * s_ + altezza * c)
+    if tela * scala * scala > PIXEL_MASSIMI:
+        scala = math.sqrt(PIXEL_MASSIMI / tela) * 0.99
+        dpi = max(1, int(dpi_origine * scala))
+        avvisi.append(f"pagina molto grande: risoluzione ridotta a {dpi} dpi per non esaurire la memoria")
+        if profilo["modalita_fissa"] == "bn" and dpi < 200:
+            violazione = f"{dpi} dpi, sotto i 200 richiesti per gli atti della parte nel penale"
+
     # 4. Una sola ricampionatura: prospettiva + rotazione + scala composte
     lw, lh = larghezza * scala, altezza * scala
     rad = math.radians(angolo)
@@ -964,6 +1014,8 @@ def assembla_conservativo(file: list[Path], destinazione: Path, m) -> tuple[list
             continue
         _registra_heic(p)
         with Image.open(p) as im:
+            if im.size[0] * im.size[1] > PIXEL_MASSIMI:
+                raise ErroreUtente("un'immagine è troppo grande da elaborare (oltre 150 milioni di pixel)")
             fotogrammi = getattr(im, "n_frames", 1)
             orientamento = im.getexif().get(274, 1) if hasattr(im, "getexif") else 1
             grezzi = im.info.get("dpi")
@@ -1129,6 +1181,96 @@ def suddividi(pdf: Path, limite_byte: int, m) -> list[Path]:
     return percorsi
 
 
+class Pubblicazione:
+    """I risultati si preparano in una cartella nascosta accanto all'uscita e si pubblicano
+    solo alla fine, tutti insieme: niente file a metà se qualcosa va storto, mai una
+    sovrascrittura, mai una scrittura che segue un collegamento simbolico."""
+
+    def __init__(self, cartella: Path):
+        self.tmp = Path(tempfile.mkdtemp(prefix=".ottimizza-in-corso-", dir=cartella))
+        self.pubblicati: list[Path] = []
+
+    def pubblica(self, coppie: list[tuple[Path, Path]]) -> None:
+        if any(os.path.lexists(d) for _, d in coppie):
+            raise ErroreUtente("nel frattempo è comparso un file con lo stesso nome di un risultato: "
+                               "scegli un altro nome", 4)
+        try:
+            for sorgente, destinazione in coppie:
+                dev, ino = _copia_esclusiva(sorgente, destinazione)
+                self.pubblicati.append((destinazione, dev, ino))
+        except FileExistsError:
+            self.annulla()   # se restano file, l'errore lo dice
+            raise ErroreUtente("un file con lo stesso nome di un risultato è comparso durante il "
+                               "salvataggio: nulla è stato lasciato a metà, riprova", 4)
+        except BaseException:
+            self.annulla()
+            raise
+
+    def annulla(self) -> None:
+        """Toglie solo i file creati da noi e ancora nostri; se uno non si può togliere lo dice."""
+        rimasti = 0
+        for p, dev, ino in self.pubblicati:
+            try:
+                st = os.stat(p, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                rimasti += 1                # non si può nemmeno controllare: lo si segnala
+                continue
+            if (st.st_dev, st.st_ino) != (dev, ino):
+                continue                    # nel frattempo è diventato un file di qualcun altro
+            try:
+                p.unlink()
+            except OSError:
+                rimasti += 1
+        self.pubblicati.clear()
+        if rimasti:
+            raise ErroreUtente(f"salvataggio interrotto e {rimasti} file del risultato non si sono potuti "
+                               "togliere: cancellali a mano prima di usare la cartella", 4)
+
+    def chiudi(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def _copia_esclusiva(sorgente: Path, destinazione: Path) -> tuple[int, int]:
+    """Crea la destinazione solo se non esiste (O_EXCL non segue i collegamenti simbolici).
+
+    Restituisce l'identità (dispositivo, inode) del file creato, presa senza riaprirlo."""
+    try:
+        os.link(sorgente, destinazione)
+        collegato = True
+    except FileExistsError:
+        raise
+    except OSError:
+        collegato = False   # file system senza collegamenti (FAT, alcune cartelle di rete): si copia
+    if collegato:
+        try:
+            st = os.stat(sorgente)          # un collegamento fisico ha la stessa identità
+        except OSError:
+            try:
+                os.unlink(destinazione)
+            except OSError:
+                raise ErroreUtente("salvataggio interrotto e un file del risultato non si è potuto "
+                                   "togliere: cancellalo a mano prima di usare la cartella", 4) from None
+            raise
+        return st.st_dev, st.st_ino
+    with open(sorgente, "rb") as s:
+        d = open(destinazione, "xb")          # da qui in poi il file è nostro
+        try:
+            with d:
+                st = os.fstat(d.fileno())
+                shutil.copyfileobj(s, d)
+            return st.st_dev, st.st_ino
+        except BaseException:
+            # Disco pieno, rete caduta...: la copia appena creata non deve restare a metà
+            try:
+                os.unlink(destinazione)
+            except OSError:
+                raise ErroreUtente("salvataggio interrotto e un file del risultato, incompleto, non si è "
+                                   "potuto togliere: cancellalo a mano prima di usare la cartella", 4) from None
+            raise
+
+
 def _versioni(m) -> dict:
     v = {"ottimizza": VERSIONE, "python": platform.python_version(), "sistema": platform.system()}
     for nome in ("cv2", "numpy", "img2pdf", "pikepdf"):
@@ -1205,11 +1347,40 @@ def esegui(argv=None) -> int:
     if os.path.lexists(rapporto_path):
         raise ErroreUtente("il file del rapporto esiste già: scegli un altro nome", 4)
 
-    # Il file di log nasce solo se c'è qualcosa da scrivere (delay=True)
-    gestore = logging.FileHandler(str(uscita.with_suffix(".log")), encoding="utf-8", delay=True)
+    if not uscita.parent.is_dir():
+        raise ErroreUtente("la cartella del file d'uscita non esiste")
+    pub = Pubblicazione(uscita.parent)
+    # Il log nasce nella cartella temporanea, solo se c'è qualcosa da scrivere (delay=True)
+    gestore = logging.FileHandler(str(pub.tmp / "lavoro.log"), encoding="utf-8", delay=True)
     gestore.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     log.addHandler(gestore)
     log.setLevel(logging.INFO)
+    try:
+        return _esegui_lavoro(args, m, file, uscita, rapporto_path, pub)
+    except ErroreUtente:
+        raise
+    except BaseException as e:
+        if type(e).__name__ in ("DecompressionBombError", "DecompressionBombWarning"):
+            raise ErroreUtente("un'immagine è troppo grande da elaborare (oltre 150 milioni di pixel)") from None
+        with contextlib.suppress(Exception):
+            log.exception("errore interno")
+        raise
+    finally:
+        # Qualunque cosa accada qui, la cartella temporanea si cancella sempre.
+        try:
+            log.removeHandler(gestore)
+            gestore.close()
+            # Il log (solo dettagli tecnici, senza contenuti) resta accanto all'uscita se non è vuoto.
+            registro = pub.tmp / "lavoro.log"
+            if registro.exists() and registro.stat().st_size and not os.path.lexists(uscita.with_suffix(".log")):
+                _copia_esclusiva(registro, uscita.with_suffix(".log"))
+        except (OSError, ErroreUtente):
+            pass                            # il log è un aiuto, non deve cambiare l'esito
+        finally:
+            pub.chiudi()
+
+
+def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path, pub: Pubblicazione) -> int:
     impronte_prima = {str(i): sha256_file(f) for i, f in enumerate(file, start=1)}
     peso_ingresso = sum(f.stat().st_size for f in file)
 
@@ -1231,19 +1402,21 @@ def esegui(argv=None) -> int:
     if args.profilo == "fedele" and (args.modalita not in ("auto", "colore")
                                      or any(v != "colore" for v in forzate.values())):
         raise ErroreUtente("il profilo fedele è sempre a colori: togli --modalita o usa il profilo deposito")
-    grezze = [] if conserva else leggi_pagine(file, m)
-    fuori = sorted(n for n in forzate if not 1 <= n <= len(grezze))
+    totale = 0 if conserva else conta_pagine(file, m)
+    fuori = sorted(n for n in forzate if not 1 <= n <= totale)
     if fuori:
-        raise ErroreUtente(f"--modalita-pagina indica pagine che non esistono (le pagine sono {len(grezze)})")
+        raise ErroreUtente(f"--modalita-pagina indica pagine che non esistono (le pagine sono {totale})")
     elaborate: list[PaginaElaborata] = []
-    numeri_file = [g.numero_file for g in grezze]
-    for numero, g in enumerate(grezze, start=1):
+    numeri_file: list[int] = []
+    for numero, g in enumerate([] if conserva else itera_pagine(file, m), start=1):
         forzata = forzate.get(numero) or (None if args.modalita == "auto" else args.modalita)
         if args.profilo == "atto-della-parte-penale" and forzata not in (None, "bn"):
             raise ErroreUtente("il profilo atto-della-parte-penale è sempre in bianco e nero: "
                                "togli --modalita o --modalita-pagina, oppure usa il profilo deposito")
         elaborate.append(elabora_pagina(g, profilo, m, forzata, ritaglio=not args.senza_ritaglio))
-        print(f"pagina {numero}/{len(grezze)} elaborata", file=sys.stderr, flush=True)
+        numeri_file.append(g.numero_file)
+        del g
+        print(f"pagina {numero}/{totale} elaborata", file=sys.stderr, flush=True)
 
     with tempfile.TemporaryDirectory(prefix="ottimizza-") as tmp:
         provvisorio = Path(tmp) / "senza-ocr.pdf"
@@ -1259,13 +1432,13 @@ def esegui(argv=None) -> int:
             ocr_fatto, avviso_ocr = applica_ocr(provvisorio, con_ocr)
             if ocr_fatto:
                 provvisorio = con_ocr
+        pronto = pub.tmp / uscita.name
         with m["pikepdf"].open(provvisorio) as finale:
             marca_pdf(finale)
-            finale.save(Path(tmp) / "marcato.pdf")
-        shutil.copyfile(Path(tmp) / "marcato.pdf", uscita)
+            finale.save(pronto)
 
-    peso_uscita = uscita.stat().st_size
-    caratteri = caratteri_per_pagina(uscita, m) if ocr_fatto else [0] * len(elaborate)
+    peso_uscita = pronto.stat().st_size
+    caratteri = caratteri_per_pagina(pronto, m) if ocr_fatto else [0] * len(elaborate)
     rito = RITI[args.rito]
     limite = args.limite_mb or rito["per_file"]
     parti: list[Path] = []
@@ -1277,11 +1450,11 @@ def esegui(argv=None) -> int:
         avvisi_generali.append("il PDF pesa più delle foto d'origine (foto piccole o già molto compresse): "
                                "se il peso conta, prova il profilo con meno dpi o la modalità bianco e nero")
     if limite and peso_uscita > limite * MB:
-        parti = suddividi(uscita, int(limite * MB), m)
+        parti = suddividi(pronto, int(limite * MB), m)
         avvisi_generali.append(f"il PDF supera il limite di {limite:g} MB: diviso in {len(parti)} parti")
     # Ogni file da depositare va controllato col limite scelto e con quello del rito.
     limiti = [x for x in (limite, rito["per_file"]) if x]
-    for q in parti or [uscita]:
+    for q in parti or [pronto]:
         for x in limiti:
             if q.stat().st_size > x * MB:
                 violazioni.append(f"un file pesa {_mb(q.stat().st_size)}, oltre il limite di {x:g} MB per file")
@@ -1316,7 +1489,7 @@ def esegui(argv=None) -> int:
         "rito": args.rito,
         "ingressi": [{"file": i, "sha256": h} for i, h in impronte_prima.items()],
         "peso_ingresso_byte": peso_ingresso,
-        "uscita": {"sha256": sha256_file(uscita), "peso_byte": peso_uscita,
+        "uscita": {"sha256": sha256_file(pronto), "peso_byte": peso_uscita,
                    "parti": [{"sha256": sha256_file(p), "peso_byte": p.stat().st_size} for p in parti]},
         "ocr": ocr_fatto,
         "requisiti_rispettati": requisiti_ok,
@@ -1330,8 +1503,12 @@ def esegui(argv=None) -> int:
         } for i, (e, numero_file) in enumerate(zip(elaborate, numeri_file), start=1)],
         "avvisi": avvisi_generali,
     }
-    with open(rapporto_path, "x", encoding="utf-8") as f:
+    rapporto_pronto = pub.tmp / "rapporto.json"
+    with open(rapporto_pronto, "x", encoding="utf-8") as f:
         json.dump(rapporto, f, ensure_ascii=False, indent=2)
+    # Tutto pronto: si pubblica insieme (PDF, parti, rapporto). Il rapporto per ultimo.
+    pub.pubblica([(pronto, uscita)] + [(q, uscita.parent / q.name) for q in parti]
+                 + [(rapporto_pronto, rapporto_path)])
 
     # Riepilogo: solo numeri e avvisi, nessun testo né nome di file.
     conteggio = {k: sum(1 for e in elaborate if e.modalita == k) for k in ("bn", "grigio", "colore")}

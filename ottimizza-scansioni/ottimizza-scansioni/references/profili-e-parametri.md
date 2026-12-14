@@ -6,12 +6,12 @@ Apri questa guida quando l'utente chiede perché una pagina è venuta in un cert
 
 | Profilo | Quando | Cosa fa |
 |---|---|---|
-| `deposito` (predefinito) | allegati ordinari | colore deciso pagina per pagina; bianco e nero 300 dpi; grigio 200 dpi, colore 250 dpi |
+| `deposito` (predefinito) | allegati ordinari | colore deciso pagina per pagina; bianco e nero 300 dpi; grigio 300 dpi, colore 250 dpi |
 | `conserva` | colori, carta, cancellature o singoli tratti contano | nessuna elaborazione: JPEG, PNG e TIFF ordinari entrano nel PDF byte per byte; quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina. Le conversioni sono senza perdita, salvo le immagini a 16 bit e quelle CMYK da convertire, che diventano RGB a 8 bit. I PDF con livelli (contenuti nascosti) vengono rifiutati. Le foto senza dpi validi stanno in un A4. Solo OCR. Il file pesa circa quanto le foto |
 | `fedele` | serve una pagina raddrizzata ma con la luce originale | ritaglio e raddrizzamento, sempre a colori, 300 dpi, JPEG qualità 90, nessuna correzione della luce. Attenzione: l'immagine viene ricampionata e ricompressa, quindi non è una copia identica |
 | `atto-della-parte-penale` | scansione di atti formati dalle parti, penale | bianco e nero 200 dpi |
 
-Compressione: il bianco e nero usa G4, **senza perdita**; il grigio usa JPEG qualità 80 e il colore JPEG qualità 75 senza sottocampionamento del colore (4:4:4) (il `fedele` qualità 90). Il JBIG2 con perdita non viene mai usato: è stato rimosso da OCRmyPDF 17 e può scambiare una cifra con un'altra.
+Compressione: il bianco e nero usa G4, **senza perdita**; il grigio usa JPEG qualità 70 a 300 dpi (a 200 dpi la matita sottile perdeva metà del contrasto) e il colore JPEG qualità 75 senza sottocampionamento del colore (4:4:4) (il `fedele` qualità 90). Il JBIG2 con perdita non viene mai usato: è stato rimosso da OCRmyPDF 17 e può scambiare una cifra con un'altra.
 
 ## Come si sceglie il colore (profilo `deposito`)
 

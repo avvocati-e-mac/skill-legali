@@ -197,6 +197,7 @@ def cancello_g(p: Prova, caso, run: Run, soglia_abs=0.03, pagina=0, ingresso_nom
     ingr_al = M.ridimensiona(ingr, ver.shape)                    # ingresso allineato = solo ridimensionamento
     out = pagine_uscita(run)[pagina]
     ali, H, info = M.allinea(out, ver, dettagli=True)
+    p.ok(M.allineamento_riuscito(info), "G: allineamento non riuscito, SSIM non valutabile")
     testo = meta["testo"]
     cer_out = M.cer(M.ocr_immagine(out), testo)
     cer_in = M.cer(M.ocr_immagine(ingr_al), testo)
@@ -208,9 +209,11 @@ def cancello_g(p: Prova, caso, run: Run, soglia_abs=0.03, pagina=0, ingresso_nom
     esatti_o = M.token_esatti(M.ocr_immagine(out), tok)
     persi = [t for t, ev, eo in zip(tok, esatti_v, esatti_o) if ev and not eo]
     p.ok(not persi, f"G: token critici non esatti nell'uscita ma esatti sulla verita': {persi}")
-    s_out = M.ssim(a_150(ali), a_150(ver))
-    s_in = M.ssim(a_150(ingr_al), a_150(ver))
-    p.ok(s_out >= s_in, f"G: SSIM uscita {s_out:.4f} < SSIM ingresso allineato {s_in:.4f}")
+    s_out = s_in = None
+    if M.allineamento_riuscito(info):          # senza allineamento la SSIM non significa nulla
+        s_out = M.ssim(a_150(ali), a_150(ver))
+        s_in = M.ssim(a_150(ingr_al), a_150(ver))
+        p.ok(s_out >= s_in, f"G: SSIM uscita {s_out:.4f} < SSIM ingresso allineato {s_in:.4f}")
     p.m(**{f"CER_uscita{rif}": cer_out, f"CER_ingresso_allineato{rif}": cer_in,
            f"token_esatti{rif}": f"{sum(esatti_o)}/{len(tok)} (verita' {sum(esatti_v)})",
            f"SSIM_uscita{rif}": s_out, f"SSIM_ingresso{rif}": s_in,
@@ -352,18 +355,33 @@ class TestAccettazione(Base):
             ver = verita("matita")
             out = pagine_uscita(run)[0]
             ali, _, info = M.allinea(out, ver, dettagli=True)
-            x0, y0, x1, y1 = META["matita"]["maschere"]["matita"]
-            gv = grigio(ver)[y0:y1, x0:x1].astype(np.float64)
-            go = grigio(ali)[y0:y1, x0:x1].astype(np.float64)
-            matita = (gv >= 100) & (gv <= 200)
-            n = int(matita.sum())
-            if p.ok(n > 0, "nessun pixel di matita nella verita'"):
-                c_v = float((255 - gv[matita]).mean())
-                c_o = float((255 - go[matita]).mean())
-                rap = c_o / c_v
-                p.m(pixel_matita=n, contrasto_verita=c_v, contrasto_uscita=c_o, rapporto=rap,
+            if not p.ok(M.allineamento_riuscito(info), "allineamento non riuscito: misura non valutabile"):
+                return
+            gv_tutta = grigio(ver).astype(np.float64)
+            # Tolleranza di 1 pixel sull'allineamento (minimo nell'intorno 3x3): su tratti di
+            # 2 pixel un pixel di scarto dimezzerebbe la misura senza che il tratto sia perso.
+            go_tutta = cv2.erode(grigio(ali), np.ones((3, 3), np.uint8)).astype(np.float64)
+            # Ogni tratto per conto suo, esclusi i pixel vicini al testo nero: un tratto
+            # cancellato non si nasconde più nella media degli altri.
+            vicino_testo = cv2.dilate((gv_tutta < 100).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+            rapporti, carte = [], []
+            for x0, y0, x1, y1 in META["matita"]["maschere"]["matita_tratti"]:
+                gv, go = gv_tutta[y0:y1, x0:x1], go_tutta[y0:y1, x0:x1]
+                matita = (gv >= 100) & (gv <= 200) & ~vicino_testo[y0:y1, x0:x1]
+                if matita.sum() < 20:
+                    continue
+                rapporti.append(float((255 - go[matita]).mean()) / float((255 - gv[matita]).mean()))
+                # Niente inchiostro aggiunto: la carta bianca intorno al tratto resta chiara
+                carta = (gv > 240) & ~vicino_testo[y0:y1, x0:x1]
+                if carta.sum() > 50:
+                    carte.append(float(grigio(ali)[y0:y1, x0:x1][carta].mean()))
+            if p.ok(len(rapporti) >= 4, f"tratti di matita misurabili: {len(rapporti)} (< 4)"):
+                p.m(rapporti_per_tratto=[round(r, 2) for r in rapporti],
                     modalita=run.rapporto["pagine"][0]["modalita"])
-                p.ok(rap >= 0.6, f"contrasto matita {rap:.1%} di quello della verita' (< 60%)")
+                p.ok(min(rapporti) >= 0.6, f"un tratto di matita ha {min(rapporti):.0%} del contrasto vero (< 60%)")
+                p.ok(max(rapporti) <= 1.8, f"un tratto di matita è {max(rapporti):.0%} più scuro del vero (> 180%)")
+                p.m(carta_intorno_ai_tratti=[round(c) for c in carte])
+                p.ok(carte and min(carte) >= 225, f"carta intorno a un tratto scurita: {min(carte or [0]):.0f} (< 225)")
             p.immagini.update({"prima": ing("matita"), "dopo": ali, "verita": ver})
 
     def test_05_colore_conservato(self):
@@ -667,6 +685,16 @@ class TestAccettazione(Base):
                 self.assertEqual(run.rc, 0, run.out)
                 pg = run.rapporto["pagine"][0]
                 out, ali, ver, _ = cancello_g(p, caso, run, soglia_abs=0.05, rif=f"[{caso}]")
+                # Si controlla anche il prodotto consegnato: il testo nel PDF, non solo l'immagine.
+                p.ok(run.rapporto["ocr"], f"{caso}: il PDF non ha il testo ricercabile")
+                testo_pdf = "\n".join(M.testo_pdf(run.pdf))
+                cer_pdf = M.cer(testo_pdf, META[caso]["testo"])
+                p.m(**{f"CER_testo_nel_PDF[{caso}]": cer_pdf})
+                p.ok(cer_pdf <= 0.08, f"{caso}: CER del testo nel PDF {cer_pdf:.3f} > 0,08")
+                tok = META[caso]["token_critici"]
+                persi_pdf = [t for t, ev, ep in zip(tok, M.token_esatti(ocr_verita(caso), tok),
+                                                    M.token_esatti(testo_pdf, tok)) if ev and not ep]
+                p.ok(not persi_pdf, f"{caso}: token critici sbagliati nel testo del PDF: {persi_pdf}")
                 kb_imm = pg["byte_immagine"] / 1000
                 kb_pdf = run.pdf.stat().st_size / len(run.rapporto["pagine"]) / 1000
                 lim = limiti_kb[pg["modalita"]]

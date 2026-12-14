@@ -126,7 +126,7 @@ Windows (PowerShell):
 | Opzione | Effetto |
 |---|---|
 | `--uscita file.pdf` | nome del PDF da creare (predefinito: `<primo file>.ottimizzato.pdf`); non sovrascrive mai |
-| `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio 200 dpi, colore 250 dpi |
+| `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio 300 dpi, colore 250 dpi |
 | `--profilo conserva` | nessun ritaglio né ritocco: JPEG, PNG e TIFF ordinari entrano nel PDF identici; quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina; solo OCR; più pesante |
 | `--profilo fedele` | ritaglio e raddrizzamento, sempre a colori, 300 dpi, nessuna correzione della luce; l'immagine viene comunque ricampionata e ricompressa |
 | `--senza-ritaglio` | tiene la foto intera: utile se il ritaglio automatico taglia una parte del foglio o se nella foto ci sono più fogli |

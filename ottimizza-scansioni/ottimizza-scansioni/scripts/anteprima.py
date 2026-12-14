@@ -12,6 +12,7 @@ Uso:
 from __future__ import annotations
 
 import io
+import math
 import os
 import subprocess
 import sys
@@ -28,21 +29,23 @@ def crea_anteprima(ingressi: list[Path], pdf: Path) -> Path:
     np, cv2, Image, ImageDraw = m["numpy"], m["cv2"], m["PIL"].Image, __import__(
         "PIL.ImageDraw", fromlist=["ImageDraw"])
     from PIL import ImageFont
-    prima = ottimizza.leggi_pagine([Path(p) for p in ingressi], m)
+    # Una pagina alla volta: originali e risultato non stanno mai tutti in memoria.
+    prima = ottimizza.itera_pagine([Path(p) for p in ingressi], m)
     doc = m["pypdfium2"].PdfDocument(str(pdf))
-    try:
-        dopo = [doc[i].render(scale=150 / 72).to_pil().convert("RGB") for i in range(len(doc))]
-    finally:
-        doc.close()
     try:
         carattere = ImageFont.load_default(size=36)
     except TypeError:
         carattere = ImageFont.load_default()
     fogli = []
-    for i, destra in enumerate(dopo):
+    for i in range(len(doc)):
+        w_pt, h_pt = doc[i].get_size()
+        scala = min(150 / 72, math.sqrt(ottimizza.PIXEL_MASSIMI / max(1.0, w_pt * h_pt)))
+        destra = doc[i].render(scale=scala).to_pil().convert("RGB")
+        grezza = next(prima, None)
         sinistra = None
-        if i < len(prima):
-            sinistra = Image.fromarray(cv2.cvtColor(prima[i].bgr, cv2.COLOR_BGR2RGB))
+        if grezza is not None:
+            sinistra = Image.fromarray(cv2.cvtColor(grezza.bgr, cv2.COLOR_BGR2RGB))
+            del grezza
         pannelli = []
         for etichetta, im in (("PRIMA (originale)", sinistra), ("DOPO (ottimizzato)", destra)):
             if im is None:
@@ -62,6 +65,7 @@ def crea_anteprima(ingressi: list[Path], pdf: Path) -> Path:
         buf = io.BytesIO()
         foglio.save(buf, format="JPEG", quality=85, dpi=(150, 150))
         fogli.append(buf.getvalue())
+    doc.close()
     destinazione = pdf.with_name(pdf.stem + ".anteprima.pdf")
     n = 2
     while os.path.lexists(destinazione):

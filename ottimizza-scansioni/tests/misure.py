@@ -220,6 +220,13 @@ def allinea(img, rif, scala_ecc: float = 0.25, dettagli: bool = False):
     return (allineata, Hp, info) if dettagli else (allineata, Hp)
 
 
+def allineamento_riuscito(info: dict, soglia: float = 0.5) -> bool:
+    """L'ultimo livello dell'allineamento ECC è riuscito con correlazione sufficiente."""
+    cc = info.get("cc") or []
+    ultimo = cc[-1] if cc else None
+    return isinstance(ultimo, (int, float)) and math.isfinite(ultimo) and ultimo >= soglia
+
+
 def ridimensiona(img, forma_riferimento):
     """Solo ridimensionamento alle dimensioni della verita' (l'«ingresso allineato» del protocollo)."""
     h, w = forma_riferimento[:2]

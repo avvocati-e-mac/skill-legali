@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -297,6 +298,106 @@ class TestRedTeam2(unittest.TestCase):
             u = Path(t) / "u.pdf"
             codice, out, _ = _esegui([str(f), "--uscita", str(u), "--senza-ocr"])
             self.assertEqual(codice, 0, out)
+
+    def test_nessun_file_a_meta_se_un_nome_compare_durante_il_lavoro(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            foto = _pagina(Path(t))
+            u = Path(t) / "u.pdf"
+            rapporto = u.with_suffix(".rapporto.json")
+            originale = ottimizza._versioni
+
+            def intruso(*a, **k):
+                rapporto.write_text("di un altro", encoding="utf-8")
+                return originale(*a, **k)
+            with mock.patch.object(ottimizza, "_versioni", intruso), \
+                    mock.patch.object(ottimizza, "applica_ocr", lambda i, o: (False, "")):
+                codice, out, _ = _esegui([str(foto), "--uscita", str(u)])
+            self.assertEqual(codice, 4, out)
+            self.assertFalse(u.exists(), "PDF lasciato senza rapporto")
+            self.assertEqual(rapporto.read_text(encoding="utf-8"), "di un altro")
+            self.assertFalse([q for q in Path(t).iterdir() if q.name.startswith(".ottimizza-in-corso")])
+
+    def test_log_su_collegamento_simbolico_non_seguito(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("collegamenti simbolici non disponibili")
+        with tempfile.TemporaryDirectory() as t:
+            vittima = Path(t) / "vittima.txt"
+            vittima.write_text("intatto", encoding="utf-8")
+            f = Path(t) / "rotto.png"
+            f.write_bytes(b"non e' un'immagine")
+            u = Path(t) / "u.pdf"
+            try:
+                os.symlink(vittima, u.with_suffix(".log"))
+            except OSError:
+                self.skipTest("collegamenti simbolici non consentiti")
+            codice, _, _ = _esegui([str(f), "--uscita", str(u), "--senza-ocr"])
+            self.assertNotEqual(codice, 0)
+            self.assertEqual(vittima.read_text(encoding="utf-8"), "intatto")
+
+    def test_immagine_enorme_rifiutata_con_messaggio(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            foto = _pagina(Path(t))
+            with mock.patch.object(ottimizza, "PIXEL_MASSIMI", 1000):
+                codice, out, _ = _esegui([str(foto), "--uscita", str(Path(t) / "u.pdf"), "--senza-ocr"])
+            self.assertEqual(codice, 2, out)
+            self.assertIn("troppo grande", out)
+
+    def test_pdf_con_pagina_enorme_letto_a_risoluzione_ridotta(self):
+        import pikepdf
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            pdf = pikepdf.new()
+            pdf.add_blank_page(page_size=(595, 842))
+            f = Path(t) / "grande.pdf"
+            pdf.save(f)
+            m = ottimizza._importa_dipendenze()
+            with mock.patch.object(ottimizza, "PIXEL_MASSIMI", 2_000_000):
+                g = next(ottimizza.itera_pagine([f], m))
+            self.assertLessEqual(g.bgr.shape[0] * g.bgr.shape[1], 2_000_000)
+            self.assertLess(g.dpi_dichiarati, 300)
+
+    def test_annulla_non_tocca_file_altrui(self):
+        with tempfile.TemporaryDirectory() as t:
+            pub = ottimizza.Pubblicazione(Path(t))
+            src = pub.tmp / "a.pdf"
+            src.write_bytes(b"nostro")
+            dest = Path(t) / "a.pdf"
+            pub.pubblica([(src, dest)])
+            dest.unlink()
+            dest.write_bytes(b"di un altro")           # sostituito da qualcun altro
+            pub.annulla()
+            self.assertEqual(dest.read_bytes(), b"di un altro")
+            pub.chiudi()
+
+    def test_copia_di_riserva_non_lascia_file_a_meta(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "s.bin"
+            src.write_bytes(b"x" * 1000)
+            dest = Path(t) / "d.bin"
+
+            def guasto(*a, **k):
+                raise OSError("disco pieno")
+            with mock.patch.object(ottimizza.os, "link", side_effect=OSError("niente link")), \
+                    mock.patch.object(ottimizza.shutil, "copyfileobj", guasto):
+                with self.assertRaises(OSError):
+                    ottimizza._copia_esclusiva(src, dest)
+            self.assertFalse(dest.exists())
+
+    def test_pagina_enorme_non_supera_il_limite_dopo_ingrandimento(self):
+        from unittest import mock
+        m = ottimizza._importa_dipendenze()
+        import cv2
+        pagina = np.full((3000, 500, 3), 245, np.uint8)        # striscia lunga, con righe inclinate di 3°
+        for y in range(100, 2900, 40):
+            cv2.line(pagina, (20, y), (480, y + 24), (20, 20, 20), 3)
+        g = ottimizza.PaginaGrezza(pagina, 100.0, "pdf", 1)
+        with mock.patch.object(ottimizza, "PIXEL_MASSIMI", 2_000_000):
+            e = ottimizza.elabora_pagina(g, ottimizza.PROFILI["deposito"], m, "grigio")
+        self.assertLessEqual(e.larghezza_px * e.altezza_px, 2_000_000)
+        self.assertTrue(any("molto grande" in a for a in e.avvisi))
 
     def test_limite_non_numerico_rifiutato(self):
         with tempfile.TemporaryDirectory() as t:
