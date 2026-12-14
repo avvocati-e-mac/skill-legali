@@ -35,7 +35,7 @@ jobs:
         run: python -m pip install ocrmypdf opencv-python-headless numpy
       - name: Install Tesseract with Italian (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ita jbig2
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ita jbig2 jbig2dec
         continue-on-error: true
       - name: Install Tesseract with Italian (macOS)
         if: runner.os == 'macOS'

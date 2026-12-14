@@ -72,8 +72,8 @@ Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 - **Stato della CI al 14/12/2026: rossa su tutti i sistemi.**
   - **Ovunque:** fallisce il test 17, difetto noto. Dopo il commit del passaggio 3 fallirà anche il 4b, ovunque l'OCR non serve.
   - **macOS:** falliscono anche i test 8 e 9. Il Tesseract della CI legge un carattere in modo diverso: CER 0,0058 contro 0,0054, e il codice fittizio `COD. Oml-OnO-n0`.
-  - **Linux:** fallisce anche il test 10, perché manca il decodificatore JBIG2 che il test usa per verificare il risultato.
-  - Questi tre fallimenti c'erano già il 13/12/2026: non dipendono dalle modifiche del 14/12. Vanno ancora corretti.
+  - **Linux:** falliva anche il test 10, perché mancava il decodificatore JBIG2 che il test usa per verificare il risultato. Dal 14/12/2026 la CI lo installa (`jbig2dec`).
+  - Questi fallimenti c'erano già il 13/12/2026: non dipendono dalle modifiche del 14/12. Le soglie dei test 8 e 9 non si cambiano: `PREREGISTRAZIONE.md` vieta di rincorrere i test dopo l'esecuzione 3 e indica la variabilità dell'OCR sui codici confondibili come rischio residuo. Quindi su macOS la CI resta rossa per questi due test finché il motivo non viene risolto.
 
 ## Cosa resta alla verifica umana
 
