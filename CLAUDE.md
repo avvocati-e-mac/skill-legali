@@ -174,6 +174,17 @@ Quando una procedura dipende dal runtime, differenzia sempre in modo esplicito:
 - **Integrazione Docling:** `scripts/pagine.py` (0 token) dà la pagina fisica delle citazioni nei PDF: usa `check_pdf_quote.py` della skill docling-citazioni-pdf se installata (con pypdfium2), altrimenti pdftotext; prima verifica che la skill Docling sia installata, poi il server MCP (anche remoto via VPN: verificato il 2026-11-07 che il server converte dall'URL pubblico; pagine con `export_docling_document_to_markdown` + `page_no`, 8/8 uguali a pdftotext; uso consigliato per PDF scansionati). Gli HTML si citano per punto/paragrafo. Non invocare il flusso della skill Docling (carica i PDF interi)
 - **Aperto:** prova con pypdfium2; profilo cassazione; prova browser su Corte di giustizia UE; la ricerca web non copre tutto l'archivio di giustizia-amministrativa (valutare la ricerca interna del sito); taratura della soglia di risalita in `modelli.md`
 
+### ottimizza-scansioni
+
+- **Cartella:** `ottimizza-scansioni/` (branch `feat/ottimizza-scansioni`, non ancora su `main`)
+- **Scopo:** foto e scansioni → PDF leggeri, leggibili e ricercabili per i depositi telematici: prospettiva, raddrizzamento, ombre, colore automatico, G4/JPEG con img2pdf, OCR con ocrmypdf + Tesseract `ita`, controllo dei limiti per rito
+- **Riservatezza:** tutto in locale; gli script stampano riepiloghi e avvisi senza contenuti dei documenti (file indicati come «file 1..n»); l'assistente non apre immagini né PDF. In Claude Desktop e Cowork solo comando eseguito dall'utente
+- **Profili:** `deposito` (predefinito), `fedele`, `conserva` (JPEG/PNG/TIFF compatibili invariati, altrimenti conversione segnalata; solo OCR con `--skip-text`), `atto-della-parte-penale`; `--senza-ritaglio`, angoli a mano con `scripts/angoli.py`
+- **Invarianti:** originale mai modificato, uscite rifiutate se esistono (`os.path.lexists`); niente JBIG2 con perdita né super-risoluzione IA; PDF riconosciuti come firmati rifiutati (riconoscimento non infallibile); niente PyMuPDF; installazioni solo dopo consenso a 6 voci
+- **Test:** `python3 -B -m unittest discover -s ottimizza-scansioni/tests -p "test_*.py"`. Soglie preregistrate in `PREREGISTRAZIONE.md` e `PREREGISTRAZIONE-reali.md`: non si cambiano dopo aver visto i risultati. 4b (matita) e 17 (fine a fine) falliscono e sono dichiarati. CI `.github/workflows/ottimizza-scansioni-tests.yml` su 3 OS: struttura, red team e angoli bloccanti; accettazione non bloccante
+- **Dati reali:** dataset pubblici fuori dal repo, fonti in `FONTI-DATI.md`, da cancellare a fine prove. La prova finale DocUNet 33–65 si esegue una sola volta
+- **Revisioni:** red team di Astra (Codex) in `REDTEAM-astra*.md`; esiti e limiti in `TEST-REPORT.md`. Rigenerare `.skill` con `zip -qrD` dopo ogni modifica
+
 ---
 
 ## Struttura standard di una skill
