@@ -117,6 +117,46 @@ def tempo_rimanente(trascorso: float, fatte: int, tutte: int) -> float:
     return max(0.0, trascorso / max(1, fatte) * (tutte - fatte))
 
 
+SECONDI_PER_PAGINA = 20.0   # stima iniziale dell'analisi; poi si usa il ritmo misurato
+
+
+def conta_pagine_rapido(percorsi: list[str]) -> int | None:
+    """Pagine dei file scelti, con gli stessi filtri dell'elaborazione (risultati già prodotti
+    esclusi, TIFF a più pagine contati per pagina). None se non si riesce a contarle."""
+    try:
+        import ottimizza  # noqa: PLC0415
+        m = ottimizza._importa_dipendenze()
+        return ottimizza.conta_pagine(ottimizza.raccogli_ingressi(list(percorsi)), m)
+    except Exception:  # noqa: BLE001 - file illeggibili, cartelle inaccessibili: niente previsione
+        return None
+
+
+def risultato_attuale(risultati: dict, richiesta: int) -> tuple[bool, int | None]:
+    """Il conteggio dell'ultima richiesta, se è arrivato; i conteggi vecchi si scartano."""
+    for vecchia in [k for k in list(risultati) if k < richiesta]:
+        risultati.pop(vecchia, None)
+    if richiesta in risultati:
+        return True, risultati.pop(richiesta)
+    return False, None
+
+
+def testo_pulsante_analizza(pagine: int | None, secondi_per_pagina: float) -> str:
+    """«Analizza (circa 2 min)»: quanto aspettarsi prima di premere."""
+    if not pagine:
+        return "Analizza (consiglia le opzioni)"
+    s = int(round(pagine * secondi_per_pagina))
+    durata = f"circa {max(s, 5)} s" if s < 60 else f"circa {round(s / 60)} min"
+    return f"Analizza ({pagine} {'pagina' if pagine == 1 else 'pagine'}, {durata})"
+
+
+def descrivi_passo(fase: str | None, pagina: str | None, totale: str | None) -> str:
+    """«pagina 3 di 6 (controllo dei bordi) – »: dove è arrivata l'analisi."""
+    if not fase:
+        return ""
+    cosa = "controllo dei bordi" if fase == "bordi" else "prova dei colori"
+    return f"{cosa}, pagina {pagina} di {totale} – "
+
+
 def testo_rimanente(secondi: float) -> str:
     s = int(round(secondi))
     if s <= 0:
@@ -130,7 +170,8 @@ def consigli_da_riepilogo(testo: str) -> dict:
     """Dalla riga «Opzioni consigliate: ...» dell'analisi, le scelte da precompilare."""
     for riga in testo.splitlines():
         if riga.startswith("Opzioni consigliate:"):
-            return {"bn": "--modalita bn" in riga, "cerca_bordi": "--cerca-bordi" in riga,
+            return {"bn": "--modalita bn" in riga, "tutto_grigio": "--modalita grigio" in riga,
+                    "cerca_bordi": "--cerca-bordi" in riga,
                     "grigio": [int(n) for n in re.findall(r"--modalita-pagina (\d+):grigio", riga)]}
     return {}
 
@@ -142,10 +183,11 @@ def scelte_da_consigli(c: dict, profilo: str, senza_ritaglio: bool) -> tuple[str
         return None, None, "Analisi senza consigli: controlla il messaggio qui sotto."
     applicati, esclusi = [], []
     colore = None
+    grigio_tutto = c.get("tutto_grigio", False)
     if profilo == "deposito":
-        colore = "bn" if c["bn"] else "auto"
-    elif c["bn"]:
-        esclusi.append("bianco e nero (solo con il profilo Deposito)")
+        colore = "bn" if c["bn"] else "grigio" if grigio_tutto else "auto"
+    elif c["bn"] or grigio_tutto:
+        esclusi.append(("bianco e nero" if c["bn"] else "grigio") + " (solo con il profilo Deposito)")
     bordi = None
     if profilo != "conserva" and not senza_ritaglio:
         bordi = c["cerca_bordi"]
@@ -155,6 +197,8 @@ def scelte_da_consigli(c: dict, profilo: str, senza_ritaglio: bool) -> tuple[str
         applicati.append("bianco e nero")
         if c.get("grigio"):
             applicati.append("in grigio le pagine " + ", ".join(map(str, c["grigio"])))
+    if grigio_tutto and colore == "grigio":
+        applicati.append("grigio per tutte le pagine")
     if c["cerca_bordi"] and bordi:
         applicati.append("cerca i bordi")
     msg = ("Impostato dall'analisi: " + ", ".join(applicati) + "." if applicati
@@ -224,10 +268,35 @@ def avvia() -> int:
     pulsanti = ttk.Frame(corpo)
     pulsanti.pack(anchor="w")
 
+    ritmo = [SECONDI_PER_PAGINA]   # secondi a pagina misurati nell'ultima analisi
+    previsione = {"richiesta": 0, "risultati": {}}
+
+    def aggiorna_previsione():
+        # Il conteggio apre i PDF: lo si fa in un thread, per non bloccare la finestra.
+        previsione["richiesta"] += 1
+        numero, elenco_file = previsione["richiesta"], list(scelti)
+        analizza.configure(text=testo_pulsante_analizza(None, ritmo[0]))
+        if not elenco_file:
+            return
+
+        def conta():
+            # Ogni conteggio scrive sotto il proprio numero: uno vecchio che finisce dopo
+            # non può coprire quello dell'elenco attuale.
+            previsione["risultati"][numero] = conta_pagine_rapido(elenco_file)
+
+        threading.Thread(target=conta, daemon=True).start()
+
+    def controlla_previsione():
+        trovato, pagine = risultato_attuale(previsione["risultati"], previsione["richiesta"])
+        if trovato:
+            analizza.configure(text=testo_pulsante_analizza(pagine, ritmo[0]))
+        finestra.after(300, controlla_previsione)
+
     def aggiorna_elenco():
         elenco.delete(0, "end")
         for f in scelti:
             elenco.insert("end", Path(f).name)
+        aggiorna_previsione()
 
     def occupato() -> bool:
         # Durante il lavoro l'elenco non cambia: i consigli dell'analisi valgono per questi file.
@@ -345,7 +414,10 @@ def avvia() -> int:
                     barra.stop()
                     barra.configure(mode="determinate", value=100 if codice == 0 else 0)
                     pulsante.configure(state="normal", text="Ottimizza")
+                    if codice == 0 and in_analisi[0] is True and conto[3]:
+                        ritmo[0] = max(1.0, (time.monotonic() - conto[1]) / conto[3])
                     analizza.configure(state="normal")
+                    aggiorna_previsione()
                     angoli.configure(state="normal")
                     if codice != 0 and in_analisi[0] == "angoli":
                         stato.configure(text="Nessun angolo salvato: leggi il messaggio qui sotto.")
@@ -370,13 +442,15 @@ def avvia() -> int:
                         apri.configure(state="normal")
                     return
                 testo_lavoro.append(v)
-                passo = re.match(r"analisi (\d+)/(\d+)$", v.strip())
+                passo = re.match(r"analisi (\d+)/(\d+)(?: (bordi|pesi) (\d+)/(\d+))?$", v.strip())
                 if passo:   # conto alla rovescia: non va nel riepilogo
                     testo_lavoro.pop()
                     fatte, tutte = int(passo.group(1)), int(passo.group(2))
                     barra.stop()
                     barra.configure(mode="determinate", value=100 * fatte / max(1, tutte))
                     conto[0] = time.monotonic() + tempo_rimanente(time.monotonic() - conto[1], fatte, tutte)
+                    conto[2] = descrivi_passo(passo.group(3), passo.group(4), passo.group(5))
+                    conto[3] = int(passo.group(5) or 0)
                     continue
                 scrivi(v)
                 fine_pagine = re.match(r"pagina (\d+)/(\d+) elaborata", v)
@@ -387,14 +461,15 @@ def avvia() -> int:
             pass
         finestra.after(150, controlla_coda)
 
-    conto: list = [None, 0.0]   # [fine stimata, inizio]: conto alla rovescia dell'analisi
+    conto: list = [None, 0.0, "", 0]   # [fine stimata, inizio, pagina, pagine totali]: conto alla rovescia dell'analisi
 
     def scandisci():
         if conto[0] is not None:
-            stato.configure(text="Analisi in corso: " + testo_rimanente(conto[0] - time.monotonic()))
+            stato.configure(text="Analisi in corso: " + conto[2] + testo_rimanente(conto[0] - time.monotonic()))
         finestra.after(1000, scandisci)
 
     finestra.after(1000, scandisci)
+    finestra.after(300, controlla_previsione)
 
     def ottimizza(solo_analisi: bool = False):
         if not scelti:
@@ -431,7 +506,7 @@ def avvia() -> int:
                         else "Elaborazione in corso: può richiedere qualche minuto…")
         barra.configure(mode="indeterminate", value=0)
         barra.start(12)
-        conto[0], conto[1] = None, time.monotonic()
+        conto[0], conto[1], conto[2], conto[3] = None, time.monotonic(), "", 0
         primo = Path(scelti[0])
         apri.configure(command=lambda: apri_cartella(primo if primo.is_dir() else primo.parent))
         threading.Thread(target=lavora, args=(argv,), daemon=True).start()

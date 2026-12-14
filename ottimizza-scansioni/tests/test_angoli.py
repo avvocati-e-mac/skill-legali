@@ -113,6 +113,41 @@ class TestAngoliManuali(unittest.TestCase):
         self.assertEqual(q, [[0.0, 0.0], [1200.0, 0.0], [1200.0, 1600.0], [0.0, 1600.0]])
         self.assertIsNone(ottimizza.problema_angoli(q, 1200, 1600, np, cv2))
 
+    def test_avviso_se_gli_angoli_tagliano_il_testo(self):
+        """Prova reale: un riquadro rientrato tagliava titoli ed etichette senza avvisi."""
+        import json as _j
+        sys.path.insert(0, str(QUI))
+        import make_fixture as F
+        with tempfile.TemporaryDirectory() as t:
+            F.genera(Path(t), ["prospettiva"])
+            foto = Path(t) / "prospettiva" / "ingresso.jpg"
+            meta = _j.loads((Path(t) / "prospettiva" / "meta.json").read_text())
+            q = np.array(meta["angoli_pagina_in_ingresso"], float)
+            w, h = Image.open(foto).size
+            angoli.salva_angoli(foto, q.tolist(), w, h)
+            pag = self._esegui(foto)["pagine"][0]
+            self.assertFalse(any("passa su segni scuri" in a for a in pag["avvisi"]), pag["avvisi"])
+            stretti = (q.mean(0) + (q - q.mean(0)) * 0.8).tolist()
+            angoli.file_angoli(foto).unlink()
+            for f in foto.parent.glob("uscita*"):
+                f.unlink()   # le uscite esistenti si rifiutano: si riparte puliti
+            angoli.salva_angoli(foto, stretti, w, h)
+            pag = self._esegui(foto)["pagine"][0]
+            self.assertEqual(pag["prospettiva"], "manuale")
+            self.assertTrue(any("passa su segni scuri" in a for a in pag["avvisi"]), pag["avvisi"])
+
+    def test_modulo_con_margini_normali_nessun_falso_allarme(self):
+        """Righe di un modulo fino al 6% dal bordo, angoli giusti: nessun avviso.
+        Limite dichiarato: righe a meno del 3% dal bordo danno un falso allarme."""
+        img = np.full((1600, 1200, 3), 245, np.uint8)
+        for y in range(100, 1500, 60):
+            cv2.line(img, (72, y), (1128, y), (30, 30, 30), 2)
+        for x in (72, 600, 1128):
+            cv2.line(img, (x, 100), (x, 1480), (30, 30, 30), 2)
+        foglio = np.array([[0, 0], [1200, 0], [1200, 1600], [0, 1600]], float)
+        self.assertLessEqual(ottimizza.testo_fuori_dagli_angoli(img, foglio, np, cv2),
+                             ottimizza.SOGLIA_TESTO_FUORI)
+
     def test_file_senza_impronta_o_malformato_non_usato(self):
         for contenuto in ({"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]]},
                           {"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]], "foto": "errata"}):

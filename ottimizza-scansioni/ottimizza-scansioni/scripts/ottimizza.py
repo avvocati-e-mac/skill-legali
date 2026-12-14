@@ -420,6 +420,38 @@ def problema_angoli(q, w: int, h: int, np, cv2) -> str | None:
     return None
 
 
+def testo_fuori_dagli_angoli(bgr, q, np, cv2) -> float:
+    """Densità di tratti scuri lungo il bordo interno del foglio indicato, rispetto alla
+    densità media dentro. Prova reale: un riquadro rientrato tagliava titoli ed etichette
+    in silenzio. Un foglio ritagliato bene ha i margini bianchi; se il testo arriva fino al
+    bordo del ritaglio, probabilmente prosegue fuori. Il tavolo fuori non conta."""
+    h, w = bgr.shape[:2]
+    s = min(1.0, 1200.0 / max(h, w))
+    piccola = cv2.resize(bgr, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+    grigio = cv2.cvtColor(piccola, cv2.COLOR_BGR2GRAY)
+    tratti = cv2.adaptiveThreshold(grigio, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 25)
+    poligono = (np.asarray(q, dtype=np.float32).reshape(4, 2) * s).astype(np.int32)
+    dentro = np.zeros(grigio.shape, np.uint8)
+    cv2.fillConvexPoly(dentro, poligono, 255)
+    lato = max(1, min(cv2.boundingRect(poligono)[2:]))
+    # Fascia interna dallo 0,7% al 3% del lato: esclude la linea del bordo del foglio.
+    # L'erosione avanza di metà nucleo, da qui il doppio; bordo dell'immagine a zero, così
+    # anche i lati del foglio che coincidono con il bordo della foto vengono controllati.
+    def erodi(frazione):
+        k = max(3, 2 * int(frazione * lato) + 1)
+        return cv2.erode(dentro, np.ones((k, k), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    bordo, interno = erodi(0.007), erodi(0.03)
+    fascia = (bordo > 0) & (interno == 0)
+    d_fascia = np.count_nonzero(tratti[fascia]) / max(1, np.count_nonzero(fascia))
+    d_dentro = np.count_nonzero(tratti[interno > 0]) / max(1, np.count_nonzero(interno))
+    return float(d_fascia / max(d_dentro, 1e-6))
+
+
+# Fixture: 0 con gli angoli giusti, 0,56–0,87 col testo tagliato. Limite noto: un modulo con
+# righe a meno del 3% dal bordo del foglio dà un falso allarme (per questo l'avviso è dubitativo).
+SOGLIA_TESTO_FUORI = 0.25
+
+
 def _angoli_interni(q, np):
     angoli = []
     for i in range(4):
@@ -874,6 +906,10 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         avvisi.append(pagina.avviso_angoli)
     if manuali is not None:
         trovata = {"trovata": True, "angoli": _ordina_angoli(np.array(manuali, dtype=np.float32), np)}
+        if testo_fuori_dagli_angoli(bgr, trovata["angoli"], np, cv2) > SOGLIA_TESTO_FUORI:
+            avvisi.append("il bordo degli angoli indicati a mano passa su segni scuri: potrebbe "
+                          "tagliare del testo (o comprendere il tavolo, o seguire le righe di un "
+                          "modulo). Controlla i margini nell'anteprima")
     elif ritaglio and (pagina.origine in ("foto", "pdf-foto") or pagina.dpi_dichiarati is None):
         # Prima il metodo geometrico, preciso quando i bordi sono netti; poi il modello.
         trovata = trova_pagina(bgr, m)
@@ -1407,12 +1443,12 @@ def analizza(file: list[Path], m) -> dict:
     provati = bordi = manuali = 0
     # Avanzamento a unità di lavoro: 1 per pagina nella prima passata, 4 nella seconda
     # (una elaborazione per modalità). La finestra ne ricava il tempo rimanente.
-    unita, fatte = 5 * totale, 0
+    unita, fatte, pagina_bordi = 5 * totale, 0, 0
 
-    def avanza(n: int) -> None:
+    def avanza(n: int, fase: str, pagina: int) -> None:
         nonlocal fatte
         fatte += n
-        print(f"analisi {fatte}/{unita}", file=sys.stderr, flush=True)
+        print(f"analisi {fatte}/{unita} {fase} {pagina}/{totale}", file=sys.stderr, flush=True)
 
     for g in itera_pagine(file, m, set(campione)):
         h_, w_ = g.bgr.shape[:2]
@@ -1424,12 +1460,14 @@ def analizza(file: list[Path], m) -> dict:
             if elabora_pagina(replace(g, origine="pdf-foto"), profilo, m, "bn").prospettiva == "corretta":
                 bordi += 1
         del g
-        avanza(1)
+        pagina_bordi += 1
+        avanza(1, "bordi", pagina_bordi)
     cerca = provati > 0 and bordi * 2 > provati
     pesi = {"auto": 0, "bn": 0, "grigio": 0, "colore": 0}
     scelte_auto: list[str] = []
     da_guardare: list[str] = []
     pagine_prudenti: list[int] = []
+    misto = 0
     indice = 0
     for g in itera_pagine(file, m, set(campione)):
         # Indice a parte: zip ed enumerate tratterrebbero la pagina precedente nella loro tupla
@@ -1443,22 +1481,37 @@ def analizza(file: list[Path], m) -> dict:
             da_guardare.append(f"{numero} ({'colore' if auto.modalita == 'colore' else 'tratti grigi'})")
             pagine_prudenti.append(numero)
         pesi["auto"] += len(auto.dati)
+        per_modalita = {}
         for modalita in ("bn", "grigio", "colore"):
-            pesi[modalita] += len(auto.dati) if modalita == auto.modalita else \
+            per_modalita[modalita] = len(auto.dati) if modalita == auto.modalita else \
                 len(elabora_pagina(g, profilo, m, modalita).dati)
+            pesi[modalita] += per_modalita[modalita]
+        # Peso della scelta prudente: bianco e nero, ma in grigio le pagine a rischio
+        misto += per_modalita["grigio"] if auto.modalita != "bn" else per_modalita["bn"]
         del g, auto
-        avanza(4)
+        avanza(4, "pesi", numero)
     stime = dict(pesi)   # tutte le pagine provate: pesi misurati, non proiettati
     consigli: list[str] = ["--cerca-bordi"] if cerca else []
+    tutte_a_rischio = totale > 0 and len(pagine_prudenti) == totale
+    consigliato = None
     if stime["bn"] * 3 <= stime["auto"]:
-        consigli += ["--modalita", "bn"]
-        # Le pagine con colore o tratti grigi restano in grigio: il bianco e
-        # nero può cancellare i tratti deboli (prova reale: testo sotto un'ombra sparito).
-        for n in pagine_prudenti:
-            consigli += ["--modalita-pagina", f"{n}:grigio"]
+        if tutte_a_rischio:
+            # «bianco e nero con tutte le pagine in grigio» è il grigio: lo si dice così
+            # (prova reale: consiglio contorto e peso del bianco e nero che ingannava).
+            if stime["grigio"] < stime["auto"]:
+                consigli += ["--modalita", "grigio"]
+                consigliato = stime["grigio"]
+        else:
+            consigli += ["--modalita", "bn"]
+            # Le pagine con colore o tratti grigi restano in grigio: il bianco e nero
+            # può cancellare i tratti deboli (prova reale: testo sotto un'ombra sparito).
+            for n in pagine_prudenti:
+                consigli += ["--modalita-pagina", f"{n}:grigio"]
+            consigliato = misto
     return {"pagine": totale, "provate": len(campione), "stime": stime, "scelte_auto": scelte_auto,
             "da_guardare": da_guardare, "pdf_provati": provati, "pdf_con_bordi": bordi,
-            "con_angoli_a_mano": manuali,
+            "con_angoli_a_mano": manuali, "tutte_a_rischio": tutte_a_rischio,
+            "peso_consigliato": consigliato,
             "peso_originale": sum(f.stat().st_size for f in file), "consigli": consigli}
 
 
@@ -1478,13 +1531,19 @@ def stampa_analisi(a: dict) -> None:
         print(f"Bordi del foglio trovati (pagine senza angoli a mano): {a['pdf_con_bordi']} su {a['pdf_provati']} pagine"
               + (": il PDF sembra contenere foto." if "--cerca-bordi" in a["consigli"]
                  else ". Se il foglio è storto o esce dalla foto, indica gli angoli a mano."))
-    if "--modalita" in a["consigli"]:
+    if a.get("tutte_a_rischio") and "--modalita" in a["consigli"]:
+        print("Tutte le pagine hanno colore o tratti deboli (anche ombre o carta ingiallita): il bianco "
+              "e nero rischia di cancellare parti del testo. Consiglio il grigio per tutto il documento; "
+              "il bianco e nero solo se hai controllato nell'anteprima che ogni pagina si legge.")
+    elif "--modalita" in a["consigli"]:
         print("Il bianco e nero pesa molto meno: va bene se il documento è solo testo stampato. "
               "Con annotazioni a matita o timbri e firme da conservare in colore, resta su automatico.")
         if a["da_guardare"]:
             print("Consiglio queste pagine in grigio, perché in bianco e nero i tratti deboli possono "
                   "sparire (se conta il colore, sceglile a colori): " + ", ".join(a["da_guardare"])
                   + ".")
+    if a.get("peso_consigliato") is not None:
+        print(f"Peso stimato con le opzioni consigliate: {_mb(a['peso_consigliato'])}.")
     print("Opzioni consigliate: " + (" ".join(a["consigli"]) if a["consigli"] else "nessuna (va bene così)"))
     print("Le stime valgono per il profilo deposito, senza il testo ricercabile, che aggiunge poco.")
 

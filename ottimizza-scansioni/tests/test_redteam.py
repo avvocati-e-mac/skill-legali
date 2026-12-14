@@ -581,13 +581,15 @@ class TestRedTeam2(unittest.TestCase):
             F.genera(cartella / "fix2", ["timbro_firma"])
             tim = cartella / "fix2" / "timbro_firma" / "ingresso.jpg"
             tpdf = cartella / "timbro.pdf"
-            tpdf.write_bytes(img2pdf.convert([str(tim)], layout_fun=dpi))
+            # Due pagine: col timbro e solo testo; se fossero tutte a rischio si consiglierebbe il grigio
+            tpdf.write_bytes(img2pdf.convert([str(tim), str(piana)], layout_fun=dpi))
             codice, out, _ = _esegui([str(tpdf), "--analizza"])
             self.assertEqual(codice, 0, out)
             riga = next(r for r in out.splitlines() if r.startswith("Opzioni consigliate:"))
             self.assertIn("--modalita bn", riga, out)
             self.assertIn("--modalita-pagina 1:grigio", riga)
             self.assertIn("Consiglio queste pagine in grigio", out)
+            self.assertIn("Peso stimato con le opzioni consigliate:", out)
 
     def test_analizza_prova_tutte_le_pagine(self):
         import img2pdf
@@ -610,8 +612,9 @@ class TestRedTeam2(unittest.TestCase):
                 self.assertEqual(ottimizza.analizza([pdf], m)["provate"], 9)
             self.assertEqual(len(rese), 18)   # due passate, ciascuna su tutte le 9 pagine
             codice, out, err = _esegui([str(pdf), "--analizza"])
-            passi = re.findall(r"analisi (\d+)/(\d+)", err)
-            self.assertEqual(passi[-1], ("45", "45"), err)   # avanzamento per il conto alla rovescia
+            passi = re.findall(r"analisi (\d+)/(\d+) (bordi|pesi) (\d+)/(\d+)", err)
+            self.assertEqual(passi[-1], ("45", "45", "pesi", "9", "9"), err)
+            self.assertEqual(passi[0], ("1", "45", "bordi", "1", "9"))   # avanzamento per il conto alla rovescia
             self.assertNotIn("analisi 1/", out)
 
     def test_avvisi_uguali_raggruppati(self):
@@ -819,9 +822,9 @@ class TestFinestra(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertTrue(ottimizza._analizza_argomenti(argv[2:]).analizza)
         self.assertEqual(app.consigli_da_riepilogo("Peso...\nOpzioni consigliate: --cerca-bordi --modalita bn"),
-                         {"bn": True, "cerca_bordi": True, "grigio": []})
+                         {"bn": True, "tutto_grigio": False, "cerca_bordi": True, "grigio": []})
         self.assertEqual(app.consigli_da_riepilogo("Opzioni consigliate: nessuna (va bene così)"),
-                         {"bn": False, "cerca_bordi": False, "grigio": []})
+                         {"bn": False, "tutto_grigio": False, "cerca_bordi": False, "grigio": []})
         self.assertEqual(app.consigli_da_riepilogo("Errore: qualcosa"), {})
 
     def test_colore_per_pagina(self):
@@ -854,6 +857,49 @@ class TestFinestra(unittest.TestCase):
         self.assertNotIn("6", msg)
         self.assertEqual(app.consigli_senza_pagine_a_colori({}, "6"), {})
 
+    def test_tutte_le_pagine_a_rischio_consiglia_grigio(self):
+        """Prova reale: «bianco e nero con tutte le pagine in grigio» era il grigio detto male."""
+        import app
+        c = app.consigli_da_riepilogo("Opzioni consigliate: --modalita grigio")
+        self.assertEqual(app.scelte_da_consigli(c, "deposito", False)[0], "grigio")
+        self.assertIn("grigio per tutte le pagine", app.scelte_da_consigli(c, "deposito", False)[2])
+        self.assertIn("non applicabile", app.scelte_da_consigli(c, "fedele", False)[2])
+        a = {"pagine": 2, "provate": 2, "peso_originale": 9_000_000, "scelte_auto": ["colore", "grigio"],
+             "stime": {"auto": 8_000_000, "bn": 500_000, "grigio": 6_000_000, "colore": 8_000_000},
+             "da_guardare": ["1 (colore)", "2 (tratti grigi)"], "pdf_provati": 0, "pdf_con_bordi": 0,
+             "con_angoli_a_mano": 0, "tutte_a_rischio": True, "peso_consigliato": 6_000_000,
+             "consigli": ["--modalita", "grigio"]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ottimizza.stampa_analisi(a)
+        self.assertIn("Consiglio il grigio per tutto il documento", out.getvalue())
+        self.assertIn("Peso stimato con le opzioni consigliate: 6,00 MB", out.getvalue())
+        self.assertNotIn("--modalita-pagina", out.getvalue())
+
+    def test_previsione_sul_pulsante_analizza(self):
+        import app
+        import img2pdf
+        # Completamenti invertiti: il conteggio nuovo arriva prima, quello vecchio dopo
+        risultati = {}
+        risultati[2] = 6
+        self.assertEqual(app.risultato_attuale(risultati, 2), (True, 6))
+        risultati[1] = 99
+        self.assertEqual(app.risultato_attuale(risultati, 2), (False, None))
+        self.assertEqual(risultati, {})
+        self.assertEqual(app.testo_pulsante_analizza(None, 20), "Analizza (consiglia le opzioni)")
+        self.assertEqual(app.testo_pulsante_analizza(6, 20), "Analizza (6 pagine, circa 2 min)")
+        self.assertEqual(app.testo_pulsante_analizza(1, 2), "Analizza (1 pagina, circa 5 s)")
+        with tempfile.TemporaryDirectory() as t:
+            png = _pagina(Path(t), "p")
+            pdf = Path(t) / "tre.pdf"
+            pdf.write_bytes(img2pdf.convert([str(png)] * 3))
+            self.assertEqual(app.conta_pagine_rapido([str(pdf), str(png)]), 4)
+            self.assertEqual(app.conta_pagine_rapido([t]), 4)   # cartella: PDF più immagine
+            self.assertIsNone(app.conta_pagine_rapido([str(Path(t) / "manca.jpg")]))
+            rotto = Path(t) / "rotto.pdf"
+            rotto.write_bytes(b"non un pdf")
+            self.assertIsNone(app.conta_pagine_rapido([str(rotto)]))
+
     def test_conto_alla_rovescia_dell_analisi(self):
         import app
         self.assertEqual(app.tempo_rimanente(20.0, 5, 30), 100.0)
@@ -861,6 +907,9 @@ class TestFinestra(unittest.TestCase):
         self.assertEqual(app.testo_rimanente(0.4), "quasi finito…")
         self.assertEqual(app.testo_rimanente(42), "circa 42 s rimanenti")
         self.assertEqual(app.testo_rimanente(125), "circa 2 min 05 s rimanenti")
+        self.assertEqual(app.descrivi_passo("pesi", "3", "6"), "prova dei colori, pagina 3 di 6 – ")
+        self.assertEqual(app.descrivi_passo("bordi", "1", "6"), "controllo dei bordi, pagina 1 di 6 – ")
+        self.assertEqual(app.descrivi_passo(None, None, None), "")
 
     def test_scelte_dopo_l_analisi(self):
         import app
