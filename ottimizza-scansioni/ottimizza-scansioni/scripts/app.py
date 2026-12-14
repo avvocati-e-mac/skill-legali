@@ -172,6 +172,11 @@ def avvia() -> int:
     apri = ttk.Button(azioni, text="Apri la cartella del risultato", state="disabled")
     apri.pack(side="left", padx=6)
 
+    stato = ttk.Label(corpo, text="")
+    stato.pack(anchor="w")
+    barra = ttk.Progressbar(corpo, mode="indeterminate")
+    barra.pack(fill="x", pady=(2, 6))
+
     uscita = tk.Text(corpo, height=12, wrap="word", state="disabled")
     uscita.pack(fill="both", expand=True)
     ttk.Label(corpo, text="Prima di depositare, confronta a vista ogni pagina con l'originale.").pack(anchor="w", pady=(6, 0))
@@ -202,12 +207,18 @@ def avvia() -> int:
                 v = righe.get_nowait()
                 if isinstance(v, tuple):
                     codice = v[1]
+                    barra.stop()
+                    stato.configure(text="Fatto." if codice == 0 else "Non completato: leggi il messaggio qui sotto.")
                     scrivi("\nCompletato.\n" if codice == 0 else f"\nNon completato (codice {codice}).\n")
-                    pulsante.configure(state="normal")
+                    pulsante.configure(state="normal", text="Ottimizza")
                     if codice == 0:
                         apri.configure(state="normal")
                     return
                 scrivi(v)
+                fine_pagine = re.match(r"pagina (\d+)/(\d+) elaborata", v)
+                if fine_pagine and fine_pagine.group(1) == fine_pagine.group(2):
+                    stato.configure(text="Pagine pronte. Ora riconoscimento del testo e controlli: "
+                                         "può richiedere qualche minuto…")
         except queue.Empty:
             pass
         finestra.after(150, controlla_coda)
@@ -220,8 +231,10 @@ def avvia() -> int:
         uscita.configure(state="normal")
         uscita.delete("1.0", "end")
         uscita.configure(state="disabled")
-        pulsante.configure(state="disabled")
+        pulsante.configure(state="disabled", text="In corso…")
         apri.configure(state="disabled")
+        stato.configure(text="Elaborazione in corso: può richiedere qualche minuto…")
+        barra.start(12)
         primo = Path(scelti[0])
         apri.configure(command=lambda: apri_cartella(primo if primo.is_dir() else primo.parent))
         threading.Thread(target=lavora, args=(argv,), daemon=True).start()
