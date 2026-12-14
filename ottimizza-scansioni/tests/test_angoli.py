@@ -148,6 +148,33 @@ class TestAngoliManuali(unittest.TestCase):
         self.assertLessEqual(ottimizza.testo_fuori_dagli_angoli(img, foglio, np, cv2),
                              ottimizza.SOGLIA_TESTO_FUORI)
 
+    def test_angoli_salvati_visibili_e_togliibili(self):
+        """Prova reale: l'utente non trovava il file degli angoli. La finestra riparte dagli
+        angoli salvati e un pulsante li toglie."""
+        import tkinter
+        import app
+        with tempfile.TemporaryDirectory() as t:
+            foto = self._foto(Path(t))
+            salvati = [[300.0, 250.0], [900.0, 250.0], [900.0, 1100.0], [300.0, 1100.0]]
+            angoli.salva_angoli(foto, salvati, 1200, 1600)
+            self.assertEqual(app.file_con_angoli([str(foto), t]), [foto])
+            originale = tkinter.Tk.mainloop
+            tkinter.Tk.mainloop = lambda self: (self.update(), self.focus_force(), self.update(),
+                                                self.event_generate("<Return>", when="now"), self.update())
+            try:
+                punti, w, h = angoli.scegli(foto)
+            except tkinter.TclError as e:   # pragma: no cover - senza schermo
+                self.skipTest(f"finestra non disponibile: {e}")
+            finally:
+                tkinter.Tk.mainloop = originale
+            for p, q in zip(punti, salvati):
+                self.assertAlmostEqual(p[0], q[0], delta=3)
+                self.assertAlmostEqual(p[1], q[1], delta=3)
+            self.assertEqual(angoli.togli_angoli([foto]), 1)
+            self.assertFalse(angoli.file_angoli(foto).exists())
+            self.assertEqual(app.file_con_angoli([str(foto)]), [])
+            self.assertTrue(foto.exists())   # la foto resta
+
     def test_file_senza_impronta_o_malformato_non_usato(self):
         for contenuto in ({"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]]},
                           {"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]], "foto": "errata"}):

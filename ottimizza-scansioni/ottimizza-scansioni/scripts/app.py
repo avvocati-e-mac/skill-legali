@@ -131,6 +131,12 @@ def conta_pagine_rapido(percorsi: list[str]) -> int | None:
         return None
 
 
+def file_con_angoli(percorsi: list[str]) -> list[Path]:
+    """I file scelti (non le cartelle) che hanno angoli indicati a mano salvati accanto."""
+    return [p for p in map(Path, percorsi)
+            if p.is_file() and p.with_name(p.name + ".angoli.json").is_file()]
+
+
 def risultato_attuale(risultati: dict, richiesta: int) -> tuple[bool, int | None]:
     """Il conteggio dell'ultima richiesta, se è arrivato; i conteggi vecchi si scartano."""
     for vecchia in [k for k in list(risultati) if k < richiesta]:
@@ -248,7 +254,7 @@ def avvia() -> int:
     prepara_tcl()
     try:
         import tkinter as tk
-        from tkinter import filedialog, ttk
+        from tkinter import filedialog, messagebox, ttk
     except ImportError:
         print("Errore: manca tkinter, necessario per la finestra. Vedi references/installazione.md.")
         return 5
@@ -297,6 +303,7 @@ def avvia() -> int:
         for f in scelti:
             elenco.insert("end", Path(f).name)
         aggiorna_previsione()
+        aggiorna_togli()
 
     def occupato() -> bool:
         # Durante il lavoro l'elenco non cambia: i consigli dell'analisi valgono per questi file.
@@ -372,6 +379,8 @@ def avvia() -> int:
     copia.pack(side="left", padx=6)
     angoli = ttk.Button(pulsanti, text="Indica gli angoli a mano…")
     angoli.pack(side="left", padx=6)
+    togli = ttk.Button(pulsanti, text="Togli gli angoli salvati", state="disabled")
+    togli.pack(side="left")
     in_analisi = [False]
     testo_lavoro: list[str] = []
 
@@ -418,6 +427,7 @@ def avvia() -> int:
                         ritmo[0] = max(1.0, (time.monotonic() - conto[1]) / conto[3])
                     analizza.configure(state="normal")
                     aggiorna_previsione()
+                    aggiorna_togli()
                     angoli.configure(state="normal")
                     if codice != 0 and in_analisi[0] == "angoli":
                         stato.configure(text="Nessun angolo salvato: leggi il messaggio qui sotto.")
@@ -501,6 +511,7 @@ def avvia() -> int:
         pulsante.configure(state="disabled", text="In corso…")
         analizza.configure(state="disabled")
         angoli.configure(state="disabled")
+        togli.configure(state="disabled")
         apri.configure(state="disabled")
         stato.configure(text="Analisi in corso: prova tutte le pagine, può richiedere qualche minuto…" if solo_analisi
                         else "Elaborazione in corso: può richiedere qualche minuto…")
@@ -542,6 +553,7 @@ def avvia() -> int:
         pulsante.configure(state="disabled", text="In corso…")
         analizza.configure(state="disabled")
         angoli.configure(state="disabled")
+        togli.configure(state="disabled")
         apri.configure(state="disabled")
         stato.configure(text="Si apre una finestra per ogni foto o pagina: trascina i 4 cerchi sugli angoli "
                              "del foglio, Invio salva, Esc salta.")
@@ -552,6 +564,28 @@ def avvia() -> int:
 
     pulsante.configure(command=ottimizza)
     angoli.configure(command=indica_angoli)
+
+    def aggiorna_togli():
+        togli.configure(state="normal" if file_con_angoli(list(scelti)) and not occupato() else "disabled")
+
+    def togli_angoli_salvati():
+        con = file_con_angoli(list(scelti))
+        if not con or occupato():
+            return
+        if not messagebox.askyesno("Togli gli angoli salvati",
+                                   f"Togliere gli angoli indicati a mano per {len(con)} file? "
+                                   "Le prossime elaborazioni cercheranno di nuovo il foglio da sole.",
+                                   parent=finestra):
+            return
+        import angoli as modulo_angoli  # noqa: PLC0415
+        try:
+            n = modulo_angoli.togli_angoli(con)
+            stato.configure(text=f"Angoli salvati tolti per {n} file.")
+        except OSError:
+            stato.configure(text="Non è stato possibile togliere gli angoli salvati.")
+        aggiorna_togli()
+
+    togli.configure(command=togli_angoli_salvati)
     analizza.configure(command=lambda: ottimizza(solo_analisi=True))
     copia.configure(command=copia_riepilogo)
     finestra.protocol("WM_DELETE_WINDOW", chiudi)

@@ -96,6 +96,17 @@ def leggi_angoli_pdf(pdf: Path, pagina: int, larghezza: int, altezza: int):
     return punti, None
 
 
+def togli_angoli(percorsi) -> int:
+    """Cancella i file degli angoli dei file indicati. Restituisce quanti ne ha tolti."""
+    tolti = 0
+    for p in map(Path, percorsi):
+        f = file_angoli(p)
+        if f.is_file() and not f.is_symlink():
+            f.unlink()
+            tolti += 1
+    return tolti
+
+
 def _scrivi_json(destinazione: Path, dati: dict) -> None:
     """Scrive in un file temporaneo e poi lo sostituisce: non segue collegamenti simbolici."""
     fd, tmp = tempfile.mkstemp(dir=destinazione.parent, prefix=".angoli-", suffix=".tmp")
@@ -160,10 +171,12 @@ def _proposta(rgb):
 
 def scegli(foto: Path):
     import ottimizza  # noqa: PLC0415
-    return scegli_immagine(ottimizza.prima_pagina_rgb(foto))
+    img = ottimizza.prima_pagina_rgb(foto)
+    salvati, _ = leggi_angoli(foto, *img.size)
+    return scegli_immagine(img, iniziali=salvati)
 
 
-def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc salta"):
+def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc salta", iniziali=None):
     """Finestra sull'immagine (PIL, RGB): (angoli, larghezza, altezza) oppure None se saltata."""
     from app import prepara_tcl  # noqa: PLC0415  (Python di uv in un ambiente dedicato)
     prepara_tcl()
@@ -189,7 +202,9 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
     tela.create_image(bordo, bordo, anchor="nw", image=foto_tk)
     tk.Label(radice, text="Trascina i 4 cerchi sugli angoli del foglio, anche nella cornice grigia se il "
                           "foglio esce dalla foto. Invio = salva, Esc = salta.").pack()
-    punti = [[x * s + bordo, y * s + bordo] for x, y in _proposta(np.array(img))]
+    # Si riparte dagli angoli già salvati, se ci sono: così si vede il ritaglio in uso.
+    partenza = iniziali if iniziali is not None else _proposta(np.array(img))
+    punti = [[x * s + bordo, y * s + bordo] for x, y in partenza]
     esito = {"salva": False}
     attivo = {"i": None}
 
@@ -240,8 +255,10 @@ def _angoli_pdf(pdf: Path, n: int) -> int:
         pagine: dict[int, tuple[list, int, int]] = {}
         for i, g in enumerate(ottimizza._leggi_pdf(pdf, n, m), start=1):
             img = Image.fromarray(cv2.cvtColor(g.bgr, cv2.COLOR_BGR2RGB))
+            salvati = g.angoli_manuali
             del g
-            scelta = scegli_immagine(img, f"Pagina {i} di {totale} - Invio salva, Esc salta la pagina")
+            scelta = scegli_immagine(img, f"Pagina {i} di {totale} - Invio salva, Esc salta la pagina",
+                                     iniziali=salvati)
             if scelta is None:
                 print(f"file {n}, pagina {i}: saltata")
                 continue
