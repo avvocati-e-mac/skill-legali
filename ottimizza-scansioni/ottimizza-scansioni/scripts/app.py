@@ -45,11 +45,13 @@ ESTENSIONI = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif", ".webp
 
 def comando(file: list[str], profilo: str = "deposito", rito: str = "nessuno", modalita: str = "auto",
             anteprima: bool = True, senza_ritaglio: bool = False, senza_ocr: bool = False,
-            cerca_bordi: bool = False,
+            cerca_bordi: bool = False, analizza: bool = False,
             python: str | None = None) -> list[str]:
     """La riga di comando di ottimizza.py che corrisponde alle scelte della finestra."""
     if not file:
         raise ValueError("nessun file scelto")
+    if analizza:   # solo misure e consigli: nessun file, nessuna altra opzione
+        return [python or sys.executable, str(OTTIMIZZA), *file, "--analizza"]
     argv = [python or sys.executable, str(OTTIMIZZA), *file, "--profilo", profilo, "--rito", rito]
     # «conserva» e i profili a modalità fissa non accettano una modalità forzata.
     if modalita != "auto" and profilo in ("deposito",):
@@ -63,6 +65,41 @@ def comando(file: list[str], profilo: str = "deposito", rito: str = "nessuno", m
     if anteprima:
         argv.append("--anteprima")
     return argv
+
+
+def consigli_da_riepilogo(testo: str) -> dict:
+    """Dalla riga «Opzioni consigliate: ...» dell'analisi, le scelte da precompilare."""
+    for riga in testo.splitlines():
+        if riga.startswith("Opzioni consigliate:"):
+            return {"bn": "--modalita bn" in riga, "cerca_bordi": "--cerca-bordi" in riga}
+    return {}
+
+
+def scelte_da_consigli(c: dict, profilo: str, senza_ritaglio: bool) -> tuple[str | None, bool | None, str]:
+    """Cosa precompilare dopo l'analisi: (colore o None, cerca bordi o None, messaggio).
+    None = da non toccare, perché l'opzione non vale con le scelte attuali."""
+    if not c:
+        return None, None, "Analisi senza consigli: controlla il messaggio qui sotto."
+    applicati, esclusi = [], []
+    colore = None
+    if profilo == "deposito":
+        colore = "bn" if c["bn"] else "auto"
+    elif c["bn"]:
+        esclusi.append("bianco e nero (solo con il profilo Deposito)")
+    bordi = None
+    if profilo != "conserva" and not senza_ritaglio:
+        bordi = c["cerca_bordi"]
+    elif c["cerca_bordi"]:
+        esclusi.append("cerca i bordi (non con Conserva né con «Non ritagliare»)")
+    if c["bn"] and colore == "bn":
+        applicati.append("bianco e nero")
+    if c["cerca_bordi"] and bordi:
+        applicati.append("cerca i bordi")
+    msg = ("Impostato dall'analisi: " + ", ".join(applicati) + "." if applicati
+           else "Nessuna modifica applicata." if esclusi else "L'analisi non consiglia modifiche.")
+    if esclusi:
+        msg += " Consigliato ma non applicabile qui: " + "; ".join(esclusi) + "."
+    return colore, bordi, msg + " Controlla e premi Ottimizza."
 
 
 def ordine_naturale(percorso: str):
@@ -130,7 +167,13 @@ def avvia() -> int:
         for f in scelti:
             elenco.insert("end", Path(f).name)
 
+    def occupato() -> bool:
+        # Durante il lavoro l'elenco non cambia: i consigli dell'analisi valgono per questi file.
+        return str(pulsante["state"]) == "disabled"
+
     def aggiungi_file():
+        if occupato():
+            return
         nomi = filedialog.askopenfilenames(
             title="Scegli foto o PDF",
             filetypes=[("Foto e PDF", " ".join("*" + e for e in ESTENSIONI)), ("Tutti i file", "*")])
@@ -138,12 +181,16 @@ def avvia() -> int:
         aggiorna_elenco()
 
     def aggiungi_cartella():
+        if occupato():
+            return
         c = filedialog.askdirectory(title="Scegli la cartella con le foto")
         if c and c not in scelti:
             scelti.append(c)
             aggiorna_elenco()
 
     def svuota():
+        if occupato():
+            return
         scelti.clear()
         aggiorna_elenco()
 
@@ -156,7 +203,9 @@ def avvia() -> int:
         var = tk.StringVar(value=voci[0][1])
         ttk.Combobox(corpo, textvariable=var, values=[v for _, v in voci], state="readonly",
                      width=60).pack(anchor="w")
-        return lambda: next(k for k, v in voci if v == var.get())
+        leggi = lambda: next(k for k, v in voci if v == var.get())  # noqa: E731
+        leggi.imposta = lambda chiave: var.set(next(v for k, v in voci if k == chiave))
+        return leggi
 
     profilo = tendina("2. Profilo", PROFILI)
     rito = tendina("3. Rito (controlla il peso massimo del deposito)", RITI)
@@ -173,10 +222,16 @@ def avvia() -> int:
 
     azioni = ttk.Frame(corpo)
     azioni.pack(anchor="w", pady=10)
+    analizza = ttk.Button(azioni, text="Analizza (consiglia le opzioni)")
+    analizza.pack(side="left")
     pulsante = ttk.Button(azioni, text="Ottimizza")
-    pulsante.pack(side="left")
+    pulsante.pack(side="left", padx=6)
     apri = ttk.Button(azioni, text="Apri la cartella del risultato", state="disabled")
-    apri.pack(side="left", padx=6)
+    apri.pack(side="left")
+    copia = ttk.Button(azioni, text="Copia il riepilogo")
+    copia.pack(side="left", padx=6)
+    in_analisi = [False]
+    testo_lavoro: list[str] = []
 
     stato = ttk.Label(corpo, text="")
     stato.pack(anchor="w")
@@ -214,12 +269,26 @@ def avvia() -> int:
                 if isinstance(v, tuple):
                     codice = v[1]
                     barra.stop()
-                    stato.configure(text="Fatto." if codice == 0 else "Non completato: leggi il messaggio qui sotto.")
-                    scrivi("\nCompletato.\n" if codice == 0 else f"\nNon completato (codice {codice}).\n")
+                    barra.configure(mode="determinate", value=100 if codice == 0 else 0)
                     pulsante.configure(state="normal", text="Ottimizza")
-                    if codice == 0:
+                    analizza.configure(state="normal")
+                    if codice != 0:
+                        stato.configure(text="Non completato: leggi il messaggio qui sotto.")
+                        scrivi(f"\nNon completato (codice {codice}).\n")
+                    elif in_analisi[0]:
+                        colore, bordi, msg = scelte_da_consigli(
+                            consigli_da_riepilogo("".join(testo_lavoro)), profilo(), senza_ritaglio.get())
+                        if colore is not None:
+                            modalita.imposta(colore)
+                        if bordi is not None:
+                            cerca_bordi.set(bordi)
+                        stato.configure(text=msg)
+                    else:
+                        stato.configure(text="Fatto.")
+                        scrivi("\nCompletato.\n")
                         apri.configure(state="normal")
                     return
+                testo_lavoro.append(v)
                 scrivi(v)
                 fine_pagine = re.match(r"pagina (\d+)/(\d+) elaborata", v)
                 if fine_pagine and fine_pagine.group(1) == fine_pagine.group(2):
@@ -229,21 +298,26 @@ def avvia() -> int:
             pass
         finestra.after(150, controlla_coda)
 
-    def ottimizza():
+    def ottimizza(solo_analisi: bool = False):
         if not scelti:
             scrivi("Scegli prima almeno un file.\n")
             return
         argv = comando(list(scelti), profilo(), rito(), modalita(), con_anteprima.get(), senza_ritaglio.get(),
-                       cerca_bordi=cerca_bordi.get())
+                       cerca_bordi=cerca_bordi.get(), analizza=solo_analisi)
+        in_analisi[0] = solo_analisi
+        testo_lavoro.clear()
         uscita.configure(state="normal")
         uscita.delete("1.0", "end")
         uscita.configure(state="disabled")
-        if cerca_bordi.get() and (profilo() == "conserva" or senza_ritaglio.get()):
+        if not solo_analisi and cerca_bordi.get() and (profilo() == "conserva" or senza_ritaglio.get()):
             scrivi("Nota: «cerca i bordi» non si usa con il profilo Conserva né con «Non ritagliare»: "
                    "non viene applicato.\n")
         pulsante.configure(state="disabled", text="In corso…")
+        analizza.configure(state="disabled")
         apri.configure(state="disabled")
-        stato.configure(text="Elaborazione in corso: può richiedere qualche minuto…")
+        stato.configure(text="Analisi in corso: prova alcune pagine, circa un minuto…" if solo_analisi
+                        else "Elaborazione in corso: può richiedere qualche minuto…")
+        barra.configure(mode="indeterminate", value=0)
         barra.start(12)
         primo = Path(scelti[0])
         apri.configure(command=lambda: apri_cartella(primo if primo.is_dir() else primo.parent))
@@ -258,7 +332,14 @@ def avvia() -> int:
             return
         finestra.destroy()
 
+    def copia_riepilogo():
+        finestra.clipboard_clear()
+        finestra.clipboard_append(uscita.get("1.0", "end").strip())
+        stato.configure(text="Riepilogo copiato: puoi incollarlo dove vuoi.")
+
     pulsante.configure(command=ottimizza)
+    analizza.configure(command=lambda: ottimizza(solo_analisi=True))
+    copia.configure(command=copia_riepilogo)
     finestra.protocol("WM_DELETE_WINDOW", chiudi)
     finestra.mainloop()
     return 0

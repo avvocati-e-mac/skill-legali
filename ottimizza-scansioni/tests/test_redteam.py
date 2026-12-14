@@ -729,6 +729,36 @@ class TestFinestra(unittest.TestCase):
             self.skipTest("tkinter non presente in questo Python")
         self.assertIn("tcl ok", r.stdout, r.stderr[-500:])
 
+    def test_analisi_dalla_finestra(self):
+        import app
+        argv = app.comando(["a.pdf"], "conserva", "civile", "bn", anteprima=True, analizza=True)
+        self.assertEqual(argv[2:], ["a.pdf", "--analizza"])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(ottimizza._analizza_argomenti(argv[2:]).analizza)
+        self.assertEqual(app.consigli_da_riepilogo("Peso...\nOpzioni consigliate: --cerca-bordi --modalita bn"),
+                         {"bn": True, "cerca_bordi": True})
+        self.assertEqual(app.consigli_da_riepilogo("Opzioni consigliate: nessuna (va bene così)"),
+                         {"bn": False, "cerca_bordi": False})
+        self.assertEqual(app.consigli_da_riepilogo("Errore: qualcosa"), {})
+
+    def test_scelte_dopo_l_analisi(self):
+        import app
+        tutto = {"bn": True, "cerca_bordi": True}
+        niente = {"bn": False, "cerca_bordi": False}
+        c, b, msg = app.scelte_da_consigli(tutto, "deposito", False)
+        self.assertEqual((c, b), ("bn", True))
+        self.assertIn("bianco e nero, cerca i bordi", msg)
+        c, b, msg = app.scelte_da_consigli(niente, "deposito", False)   # annulla le scelte precedenti
+        self.assertEqual((c, b), ("auto", False))
+        self.assertIn("non consiglia modifiche", msg)
+        c, b, msg = app.scelte_da_consigli(tutto, "conserva", False)
+        self.assertEqual((c, b), (None, None))
+        self.assertIn("non applicabile", msg)
+        self.assertNotIn("non consiglia modifiche", msg)
+        c, b, _ = app.scelte_da_consigli(tutto, "fedele", True)
+        self.assertEqual((c, b), (None, None))
+        self.assertEqual(app.scelte_da_consigli({}, "deposito", False)[:2], (None, None))
+
     def test_ordine_naturale_dei_file_scelti(self):
         import app
         nomi = ["/x/pag10.jpg", "/x/pag2.jpg", "/x/Pag1.jpg"]
