@@ -115,6 +115,17 @@ L'identificativo è stato verificato su winget-pkgs (versione 5.5.3). L'altro, `
 
 Su Windows: `& '<PY>' '<SKILL>\scripts\check_environment.py'`. Riferisci all'utente solo l'esito (presente / mancante) di ogni componente.
 
+## 5. Facoltativo: la finestra e il collegamento sulla Scrivania
+
+La finestra (`scripts/app.py`) usa tkinter, di solito già incluso nel Python che
+uv scarica. Se `check_environment.py` lo segnala come mancante, la finestra non
+si apre, ma il programma funziona dal Terminale.
+
+Il collegamento si crea con `'<DIR>/bin/python' '<SKILL>/scripts/crea_collegamento.py'`
+(Windows: `& '<DIR>\Scripts\python.exe' '<SKILL>\scripts\crea_collegamento.py'`),
+solo dopo un sì dell'utente. Per annullare basta cestinare il collegamento.
+Se l'ambiente o la skill cambiano posto, rilancialo con `--sostituisci`.
+
 ## Se qualcosa non va
 
 - Tesseract c'è ma manca l'italiano: ripeti il passaggio della lingua.

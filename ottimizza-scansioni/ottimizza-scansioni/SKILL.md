@@ -140,6 +140,27 @@ Windows (PowerShell):
 Codici d'uscita: 0 riuscito; 2 ingresso non valido; 3 PDF rifiutato (firmato o
 nativo); 4 file d'uscita già esistente; 5 componenti mancanti; 1 errore interno.
 
+## Programma autonomo: la finestra
+
+Lo stesso programma si usa anche senza assistente, da una finestra: si scelgono
+i file, il profilo e il rito, poi «Ottimizza». Il riepilogo compare nella
+finestra e resta sul computer. Proponilo a fine lavoro, o quando l'utente chiede
+di usarlo da solo.
+
+- **Aprire la finestra**: `'<PY>' '<SKILL>/scripts/app.py'` (Windows:
+  `& '<PY>' '<SKILL>\scripts\app.py'`).
+- **Collegamento sulla Scrivania**: `'<PY>' '<SKILL>/scripts/crea_collegamento.py'`
+  (Windows: `& '<PY>' '<SKILL>\scripts\crea_collegamento.py'`).
+  Crea «Ottimizza scansioni.app» su macOS, un collegamento `.lnk` su Windows e un
+  lanciatore `.desktop` su Linux. Prima chiedi il permesso e spiega
+  in breve:
+  - cosa scrive e dove: un solo collegamento sulla Scrivania;
+  - che usa l'ambiente dedicato e questa cartella della skill: se uno dei due
+    viene spostato o aggiornato, va rifatto con `--sostituisci`;
+  - come toglierlo: basta cestinarlo.
+  Non sovrascrive mai un collegamento esistente senza `--sostituisci`.
+- In Claude Desktop e Cowork, come sempre, il comando lo esegue l'utente.
+
 ## Limiti da dire con chiarezza
 
 - La skill migliora la leggibilità ma **non** recupera dettagli che la foto non

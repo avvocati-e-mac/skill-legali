@@ -39,6 +39,17 @@ Consiglio pratico: usa **nomi di file neutri** (per esempio `doc1.jpg`), perché
 | `conserva` | Quando conta ogni tratto (colori, carta, cancellature): nessuna elaborazione: JPEG, PNG e TIFF compatibili restano invariati, negli altri casi avviene una conversione segnalata nel rapporto; si aggiunge solo il testo ricercabile. Il file pesa circa quanto le foto |
 | `atto-della-parte-penale` | Atti formati personalmente dalle parti, depositati come atto principale nel penale: bianco e nero a 200 dpi, come chiedono le specifiche |
 
+## Usarla come programma, senza assistente
+
+Dopo la prima installazione puoi chiedere all'assistente di **creare un collegamento sulla Scrivania** («Ottimizza scansioni»). Con un doppio clic si apre una finestra (su Linux, al primo avvio, può servire un clic destro sull'icona e «Consenti l'avvio»; se la Scrivania non mostra icone, apri il collegamento dalla cartella Scrivania):
+
+1. **Aggiungi file…** oppure **Aggiungi cartella…**: le pagine seguono l'ordine dell'elenco;
+2. scegli **profilo** e **rito**; solo con il profilo **Deposito** puoi scegliere anche il **colore** (per esempio «Bianco e nero», più leggero);
+3. premi **Ottimizza**: il riepilogo compare nella finestra, il PDF nasce accanto al primo file e, se lo hai scelto, si apre l'anteprima prima/dopo;
+4. **Apri la cartella del risultato** e controlla il PDF.
+
+L'assistente non partecipa: tutto resta sul tuo computer. Per togliere il collegamento basta cestinarlo. Se sposti o aggiorni la skill, chiedi all'assistente di rifarlo.
+
 ## Requisiti
 
 - Python con un ambiente dedicato (l'assistente usa `uv`), OpenCV e OCRmyPDF.
