@@ -176,7 +176,7 @@ Quando una procedura dipende dal runtime, differenzia sempre in modo esplicito:
 
 ### ottimizza-scansioni
 
-- **Cartella:** `ottimizza-scansioni/` (branch `feat/ottimizza-scansioni`, non ancora su `main`)
+- **Cartella:** `ottimizza-scansioni/` (pubblicata su `main` il 2026-12-14, stato «in prova»)
 - **Scopo:** foto e scansioni → PDF leggeri, leggibili e ricercabili per i depositi telematici: prospettiva, raddrizzamento, ombre, colore automatico, G4/JPEG con img2pdf, OCR con ocrmypdf + Tesseract `ita`, controllo dei limiti per rito
 - **Riservatezza:** tutto in locale; gli script stampano riepiloghi e avvisi senza contenuti dei documenti (file indicati come «file 1..n»); l'assistente non apre immagini né PDF. In Claude Desktop e Cowork solo comando eseguito dall'utente
 - **Profili:** `deposito` (predefinito), `fedele`, `conserva` (JPEG/PNG/TIFF compatibili invariati, altrimenti conversione segnalata; solo OCR con `--skip-text`), `atto-della-parte-penale`; `--senza-ritaglio`, angoli a mano con `scripts/angoli.py`
