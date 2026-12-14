@@ -700,9 +700,89 @@ def _tinta_carta(lab, np):
     return float(np.median(chiari[:, 1])), float(np.median(chiari[:, 2]))
 
 
+SOGLIA_BORDO_NETTO = 15.0   # salto di luminosità al bordo (L 0-255, immagine da 200 px)
+
+
+def tinta_locale(lab, np, cv2):
+    """Tinta della carta zona per zona (mappe di a* e b* grandi come la pagina).
+
+    Prova reale: un'ombra calda (gialla) copre parte del foglio; con un'unica tinta per
+    tutta la pagina la zona d'ombra risultava «colorata». Si stima la tinta sui soli
+    pixel di carta (chiari rispetto allo sfondo vicino) con una mediana molto ampia:
+    i segni colorati piccoli o sottili (timbri, firme, evidenziatore) restano minoranza
+    nella finestra e non spostano la stima."""
+    h, w = lab.shape[:2]
+    s = 200.0 / max(1, min(h, w))
+    pw, ph = max(1, int(w * s)), max(1, int(h * s))
+    p = cv2.resize(lab, (pw, ph), interpolation=cv2.INTER_AREA)
+    L = p[..., 0]
+    k = max(5, (min(ph, pw) // 20) | 1)
+    sfondo = cv2.morphologyEx(L, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    # Non è carta: il testo (più scuro dello sfondo vicino) e le zone molto scure, come una
+    # cornice nera larga, che altrimenti trascinerebbero la stima verso il neutro (Astra).
+    molto_scuro = L.astype(np.float32) < 0.45 * float(np.percentile(L, 95))
+    testo = ((L.astype(np.int16) < sfondo.astype(np.int16) - 20) | molto_scuro).astype(np.uint8) * 255
+    testo = cv2.dilate(testo, np.ones((3, 3), np.uint8))
+    locali = []
+    for c in (1, 2):
+        canale = p[..., c].copy()
+        if testo.any() and not testo.all():
+            canale = cv2.inpaint(canale, testo, 3, cv2.INPAINT_TELEA)
+        canale = cv2.medianBlur(canale, max(3, (min(ph, pw) // 5) | 1))
+        locali.append(cv2.GaussianBlur(canale, (0, 0), max(1.0, min(ph, pw) / 30)).astype(np.float32))
+    # La tinta locale vale solo dove sembra un'ombra (Astra: un riquadro colorato esteso,
+    # come un'intestazione, veniva scambiato per tinta della carta e perdeva il colore):
+    # - la carta lì è più scura del bianco della pagina;
+    # - la tinta è da ombra: calda o neutra e poco satura (niente blu, rossi o verdi).
+    a_g, b_g = _tinta_carta(p, np)
+    sf = cv2.GaussianBlur(sfondo.astype(np.float32), (0, 0), max(1.0, min(ph, pw) / 30))
+    bianco = float(np.percentile(sf, 95))
+    scuro = np.clip((bianco - sf) / max(1.0, 0.12 * bianco), 0.0, 1.0)
+    da, db = locali[0] - a_g, locali[1] - b_g
+    da_ombra = ((np.abs(da) <= 12) & (db >= -8) & (db <= 40)).astype(np.float32)
+    da_ombra = cv2.GaussianBlur(da_ombra, (0, 0), max(1.0, min(ph, pw) / 30))
+    peso = scuro * da_ombra
+    # Forma: un'ombra sfuma dolcemente, un riquadro stampato (intestazione giallo scuro,
+    # fascia colorata) ha bordi netti. Le zone dal bordo netto non si toccano (Astra).
+    grad = cv2.morphologyEx(sfondo, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)).astype(np.float32)
+    netti = (grad > SOGLIA_BORDO_NETTO).astype(np.uint8)
+    # Il bordo della pagina non conta: un'ombra può uscire dalla foto.
+    netti[:3, :] = netti[-3:, :] = 0
+    netti[:, :3] = netti[:, -3:] = 0
+    if netti.any():
+        # Solo i riquadri racchiusi da bordi netti restano esclusi:
+        # l'ombra intorno si corregge comunque (Astra: un riquadro nero bloccava tutta l'ombra).
+        netti = cv2.dilate(netti, np.ones((3, 3), np.uint8))
+        contorni, gerarchia = cv2.findContours(netti, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        riquadri = np.zeros_like(netti)
+        for i, c in enumerate(contorni):
+            if gerarchia[0][i][3] == -1:
+                cv2.drawContours(riquadri, [c], -1, 1, thickness=-1)
+        # Un vuoto grande dentro un contorno (l'interno di una cornice) è carta, non un
+        # riquadro stampato: si corregge (Astra). I riquadri veri sono piccoli.
+        for i, c in enumerate(contorni):
+            if gerarchia[0][i][3] != -1 and cv2.contourArea(c) > 0.25 * netti.size:
+                cv2.drawContours(riquadri, [c], -1, 0, thickness=-1)
+        # I riquadri piccoli dentro una cornice restano protetti (Astra: ocra in una cornice).
+        for i, c in enumerate(contorni):
+            if gerarchia[0][i][3] == -1 and cv2.contourArea(c) <= 0.25 * netti.size:
+                cv2.drawContours(riquadri, [c], -1, 1, thickness=-1)
+        # La fascia del bordo stesso non si esclude: lì può esserci ombra su carta.
+        riquadri[netti > 0] = 0
+        peso[riquadri > 0] = 0.0
+    # L'ombra tinge in proporzione alla luce riflessa: molto la carta, poco i segni scuri.
+    # Togliere la stessa tinta a tutti renderebbe bluastri i segni scuri in ombra (Astra).
+    carta = cv2.resize(sf, (w, h), interpolation=cv2.INTER_LINEAR)
+    quota = np.clip(lab[..., 0].astype(np.float32) / np.maximum(carta, 1.0), 0.0, 1.0)
+    mappe = [g + cv2.resize(peso * (loc - g), (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32) * quota
+             for g, loc in ((a_g, locali[0]), (b_g, locali[1]))]
+    return mappe[0], mappe[1]
+
+
 def maschera_colore(lab, np, cv2, soglia_croma: float = 15.0, area_minima: int = 0):
-    """Pixel colorati (croma CIELAB oltre soglia), al netto della tinta della carta."""
-    a0, b0 = _tinta_carta(lab, np)
+    """Pixel colorati (croma CIELAB oltre soglia), al netto della tinta della carta,
+    stimata zona per zona (vedi tinta_locale)."""
+    a0, b0 = tinta_locale(lab, np, cv2)
     a = lab[..., 1].astype(np.float32) - a0
     b = lab[..., 2].astype(np.float32) - b0
     croma = np.sqrt(a * a + b * b)
@@ -756,9 +836,12 @@ def correggi_luce(bgr, m):
     colorati = cv2.dilate(colorati, np.ones((3, 3), np.uint8)) > 0
     Ln = np.where((Ln < ginocchio) | colorati, Ln, stirata)
     Ln = np.clip(Ln, 0, 255).astype(np.uint8)
-    a0, b0 = _tinta_carta(lab, np)
-    a = np.clip(lab[..., 1].astype(np.float32) - (a0 - 128.0), 0, 255).astype(np.uint8)
-    b = np.clip(lab[..., 2].astype(np.float32) - (b0 - 128.0), 0, 255).astype(np.uint8)
+    a0, b0 = tinta_locale(lab, np, cv2)   # anche un'ombra gialla torna carta neutra
+    # Nell'ombra anche i colori sono spenti: si restituisce loro la vivacità nella stessa
+    # misura in cui si restituisce la luce alla carta (al massimo il doppio).
+    guadagno = np.clip(255.0 / np.maximum(sfondo, 1.0), 1.0, 2.0)
+    a = np.clip(128.0 + (lab[..., 1].astype(np.float32) - a0) * guadagno, 0, 255).astype(np.uint8)
+    b = np.clip(128.0 + (lab[..., 2].astype(np.float32) - b0) * guadagno, 0, 255).astype(np.uint8)
     return cv2.cvtColor(cv2.merge([Ln, a, b]), cv2.COLOR_LAB2BGR)
 
 

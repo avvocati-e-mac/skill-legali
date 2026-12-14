@@ -92,3 +92,67 @@ Stato al 14 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 - Confronto a vista di ogni pagina prima del deposito: timbri, firme, cifre, margini. L'attestazione di conformità resta dell'avvocato.
 - Prova semi-reale con documenti fittizi italiani stampati e fotografati.
 - Prova su un PC Windows pulito.
+
+## Ombre colorate (14 dicembre 2026)
+
+Prova reale: in una scansione di WhatsApp l'ombra calda (gialla) faceva risultare «a colori»
+tutte le pagine; l'analisi consigliava il grigio, più pesante dell'originale. Criteri
+preregistrati in `PREREGISTRAZIONE-ombre.md`, pagine sintetiche in `tests/fixture_ombre.py`.
+
+**Modifica**: la tinta della carta si stima zona per zona (`tinta_locale`), non più una sola
+volta per tutta la pagina; nella correzione della luce i colori in ombra riprendono vivacità
+nella stessa misura della carta (al massimo il doppio).
+
+**Partenza (taratura, semi 1–6)**: 6 pagine di solo testo su 6 classificate «colore».
+
+**Verifica unica (semi 1001–1012, mai visti)**:
+
+| Criterio | Soglia | Esito |
+|---|---|---|
+| O1 niente falso colore | ≥ 11/12 | 12/12 bianco e nero — superato |
+| O2 il colore vero resta | 12/12 | 12/12 — superato |
+| O3 ombra neutralizzata (croma ≤ 6) | ≥ 11/12 | 12/12 (croma 0–1) — superato |
+| O4 timbro ≥ 80% del croma | 12/12 | 12/12 (minimo 82%) — superato |
+| O5 nessuna regressione | — | invariati: falliscono solo 4b e 17, già dichiarati — superato |
+
+**Seconda esecuzione (dichiarata)**: il controllo di Astra ha trovato che i riquadri colorati
+estesi (un'intestazione gialla, una fascia blu) perdevano tutto il colore, difetto che le
+pagine preregistrate non contenevano. Correzione: la tinta locale vale solo dove la carta è
+più scura (ombra) e la tinta è da ombra (calda o neutra, poco satura). Dopo la correzione la
+verifica è stata ripetuta sulle stesse pagine, non più «mai viste»: O1 12/12, O2 12/12, O3
+12/12, O4 12/12 (minimo 82%). Nuovo test non preregistrato: i riquadri colorati estesi
+conservano almeno l'80% del colore (misurati 99% e 93%). Le pagine di prova ora sono le stesse
+in qualunque ordine si eseguano i test (prima dipendevano da uno scarto dei semi globale).
+
+**Terzo controllo di Astra**: un'intestazione giallo scuro (ocra), senza ombra, perdeva quasi
+tutto il colore: per tinta e luminosità sembra un'ombra. Correzione: le zone con un salto netto
+di luminosità (bordi stampati) non vengono trattate come ombra; un'ombra sfuma. Nuovi test non
+preregistrati, con soglie fissate prima di misurare: ocra conservata almeno all'80% (misurato
+100%), evidenziatore almeno all'80% su 12 pagine su 12, rumore (95° percentile del croma della
+carta in ombra) ≤ 8. Tutti superati; la verifica O1–O4 resta 12/12. Limite: un'ombra dal bordo
+molto netto (il profilo del telefono) può non essere corretta, a favore della conservazione
+del colore stampato.
+
+**Quarto controllo di Astra**: un riquadro nero dentro un'ombra bloccava la correzione di tutta
+l'ombra. Correzioni: si escludono solo i riquadri racchiusi da bordi netti, non l'intera zona;
+la tinta dell'ombra si toglie in proporzione alla luce del pixel (l'ombra tinge molto la carta e
+poco i segni scuri), così i segni scuri in ombra non diventano bluastri. Nuovo test: riquadro
+nero in ombra, carta neutralizzata (croma 1) e pagina in bianco e nero, sia con il riquadro
+«fotografato» sia con il nero puro.
+
+**Quinto controllo di Astra**: una cornice nera larga escludeva anche la carta interna.
+Correzioni: l'interno di un contorno grande (oltre un quarto della pagina) è carta e si
+corregge; la fascia del bordo stesso non si esclude; le zone molto scure non entrano nella
+stima della tinta. Nuovo test: cornice nera, ombra neutralizzata e pagina non a colori. Sesto controllo: un'intestazione ocra dentro la cornice perdeva di nuovo il colore; i
+riquadri piccoli dentro una cornice restano ora protetti (nuovo test combinato).
+
+**Imprecisione della preregistrazione**: diceva che prima della correzione il croma dell'ombra
+fosse ≥ 12 «per costruzione»; nella pagina 1004 era 11,4. Non cambia l'esito.
+
+**Limiti**: l'ombra sintetica è morbida e grande; non sono provate ombre nette (bordo del
+telefono) né carte intestate a colori estese, che una mediana ampia potrebbe in parte
+scambiare per tinta della carta. Va confermato su foto reali.
+
+**DocAligner sulla scansione di WhatsApp di prova**: 0 pagine su 6 con il foglio trovato
+(il foglio esce dall'inquadratura). Resta facoltativo e non consigliato per questo tipo di
+scansioni: servono gli angoli a mano.
