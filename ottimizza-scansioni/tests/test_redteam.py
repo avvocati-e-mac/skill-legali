@@ -499,6 +499,104 @@ class TestRedTeam2(unittest.TestCase):
                 codice, out, _ = _esegui([str(pdf), "--uscita", str(cartella / "x.pdf"), "--cerca-bordi"] + extra)
                 self.assertEqual(codice, 2, out)
 
+    def test_analizza_consiglia_senza_creare_file(self):
+        """Pre-scansione: misure e consigli, nessun file scritto o modificato, nessun nome a video."""
+        import hashlib
+        import img2pdf
+        import pikepdf
+        sys.path.insert(0, str(QUI))
+        import make_fixture as F
+        self.assertEqual(ottimizza._campione(1), [1])
+        self.assertEqual(ottimizza._campione(2), [1, 2])
+        self.assertEqual(ottimizza._campione(9), [1, 5, 9])
+
+        def stato(cartella):
+            return {str(p.relative_to(cartella)): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in cartella.rglob("*") if p.is_file()}
+
+        with tempfile.TemporaryDirectory() as t:
+            cartella = Path(t)
+            F.genera(cartella / "fix", ["prospettiva", "ombra"])
+            foto = cartella / "fix" / "prospettiva" / "ingresso.jpg"
+            dpi = img2pdf.get_fixed_dpi_layout_fun((150, 150))
+            pdf = cartella / f"{NOME_SENSIBILE}.pdf"
+            pdf.write_bytes(img2pdf.convert([str(foto)], layout_fun=dpi))
+            # PDF misto: una foto con bordi e una scansione già piana (pagina pulita)
+            piana = cartella / "piana.png"
+            img = np.full((1650, 1275, 3), 250, np.uint8)
+            img[300:310, 100:1100] = 20
+            Image.fromarray(img).save(piana, dpi=(150, 150))
+            misto = cartella / "misto.pdf"
+            misto.write_bytes(img2pdf.convert([str(foto), str(piana), str(piana)], layout_fun=dpi))
+            firmato = cartella / "firmato.pdf"
+            with pikepdf.open(pdf) as d:
+                d.Root.AcroForm = pikepdf.Dictionary(SigFlags=3, Fields=pikepdf.Array([]))
+                d.save(firmato)
+            prima = stato(cartella)
+            codice, out, err = _esegui([str(pdf), "--analizza", "--uscita", str(cartella / "x.pdf"),
+                                        "--profilo", "conserva"])   # opzioni ignorate in analisi
+            self.assertEqual(codice, 0, out)
+            self.assertNotIn(NOME_SENSIBILE, out + err)
+            self.assertIn("Peso stimato:", out)
+            riga = next(r for r in out.splitlines() if r.startswith("Opzioni consigliate:"))
+            self.assertIn("--cerca-bordi", riga)
+            self.assertNotIn("--modalita", riga)   # in automatico è già bianco e nero
+            codice, out, _ = _esegui([str(misto), "--analizza"])
+            self.assertEqual(codice, 0, out)
+            self.assertIn("Bordi del foglio trovati: 1 su 3", out)
+            self.assertNotIn("--cerca-bordi", out.split("Opzioni consigliate:")[1])
+            codice, out, _ = _esegui([str(firmato), "--analizza"])
+            self.assertEqual(codice, 3, out)
+            nativo = cartella / "nativo.pdf"
+            with pikepdf.new() as d:
+                d.add_blank_page(page_size=(595, 842))
+                font = d.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1,
+                                                          BaseFont=pikepdf.Name.Helvetica))
+                d.pages[0].Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
+                corpo = "BT /F1 11 Tf 50 780 Td 14 TL " + " ".join(
+                    "(Atto redatto al computer, non una scansione del documento.) Tj T*" for _ in range(8)) + " ET"
+                d.pages[0].Contents = d.make_stream(corpo.encode("latin-1"))
+                d.save(nativo)
+            prima[nativo.name] = hashlib.sha256(nativo.read_bytes()).hexdigest()
+            codice, out, _ = _esegui([str(nativo), "--analizza"])
+            self.assertEqual(codice, 3, out)
+            # Stime: con una sola pagina in bianco e nero, automatico e bianco e nero coincidono
+            m = ottimizza._importa_dipendenze()
+            a = ottimizza.analizza([piana], m)
+            self.assertEqual(a["scelte_auto"], ["bn"])
+            self.assertEqual(a["stime"]["auto"], a["stime"]["bn"])
+            self.assertLess(a["stime"]["bn"], a["stime"]["grigio"])
+            # Errore interno in analisi: messaggio senza promettere un .log, nessun file
+            from unittest import mock
+            with mock.patch.object(ottimizza, "elabora_pagina", side_effect=RuntimeError("x")):
+                codice, out, _ = _esegui([str(piana), "--analizza"])
+            self.assertEqual(codice, 1)
+            self.assertIn("durante l'analisi", out)
+            self.assertNotIn(".log", out)
+            self.assertEqual(stato(cartella), prima)   # nessun file creato o modificato
+            self.assertEqual(list(cartella.glob(".ottimizza-in-corso-*")), [])
+
+    def test_analizza_decodifica_solo_le_pagine_campione(self):
+        import img2pdf
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            png = _pagina(Path(t), "p")
+            pdf = Path(t) / "nove.pdf"
+            pdf.write_bytes(img2pdf.convert([str(png)] * 9))
+            m = ottimizza._importa_dipendenze()
+            rese = []
+            originale = m["pypdfium2"].PdfPage.render
+            with mock.patch.object(m["pypdfium2"].PdfPage, "render",
+                                   lambda self, *a, **k: (rese.append(1), originale(self, *a, **k))[1]):
+                pagine = list(ottimizza.itera_pagine([pdf], m, {1, 5, 9}))
+            self.assertEqual(len(pagine), 3)
+            self.assertEqual(len(rese), 3)   # le altre 6 pagine non vengono nemmeno decodificate
+            self.assertEqual(ottimizza.analizza([pdf], m)["provate"], 3)
+
+    def test_avvisi_uguali_raggruppati(self):
+        self.assertEqual(ottimizza._elenco_pagine([1, 2, 3, 5, 7, 8]), "1–3, 5, 7–8")
+        self.assertEqual(ottimizza._elenco_pagine([4]), "4")
+
     def test_suggerimento_bianco_e_nero_se_tutto_grigio(self):
         """Prova reale: una fotocopia di sentenza andava tutta in grigio (10 volte più pesante)."""
         import cv2

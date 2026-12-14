@@ -30,7 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 VERSIONE = "1.0.0"
@@ -89,6 +89,7 @@ RITI = {
 }
 
 MB = 1_000_000
+_IN_ANALISI = False   # con --analizza non si crea nessun file, nemmeno il .log
 
 log = logging.getLogger("ottimizza")
 
@@ -244,13 +245,20 @@ def prima_pagina_rgb(p: Path):
         return _in_rgb(ImageOps.exif_transpose(im.copy()), Image, np)
 
 
-def _leggi_immagine(p: Path, n: int, m):
+def _leggi_immagine(p: Path, n: int, m, prendi=None):
     Image, ImageOps = m["PIL"].Image, __import__("PIL.ImageOps", fromlist=["ImageOps"])
     np, cv2 = m["numpy"], m["cv2"]
     _registra_heic(p)
     with Image.open(p) as im:
         indice = 0
         while True:
+            if prendi is not None and not prendi():
+                indice += 1
+                try:
+                    im.seek(indice)
+                except EOFError:
+                    break
+                continue
             if im.size[0] * im.size[1] > PIXEL_MASSIMI:
                 raise ErroreUtente("un'immagine è troppo grande da elaborare (oltre 150 milioni di pixel)")
             fotogramma = ImageOps.exif_transpose(im.copy())
@@ -313,12 +321,14 @@ def controlla_pdf(p: Path, m) -> None:
         doc.close()
 
 
-def _leggi_pdf(p: Path, n: int, m):
+def _leggi_pdf(p: Path, n: int, m, prendi=None):
     controlla_pdf(p, m)
     pdfium, np, cv2 = m["pypdfium2"], m["numpy"], m["cv2"]
     doc = pdfium.PdfDocument(str(p))
     try:
         for i in range(len(doc)):
+            if prendi is not None and not prendi():
+                continue
             larghezza, altezza = doc[i].get_size()          # in punti
             dpi = 300.0
             pixel = larghezza * altezza * (dpi / 72) ** 2
@@ -333,13 +343,21 @@ def _leggi_pdf(p: Path, n: int, m):
         doc.close()
 
 
-def itera_pagine(file: list[Path], m):
-    """Le pagine una alla volta: in memoria c'è sempre una sola pagina a piena risoluzione."""
+def itera_pagine(file: list[Path], m, solo: set[int] | None = None):
+    """Le pagine una alla volta: in memoria c'è sempre una sola pagina a piena risoluzione.
+    Con «solo» (numeri da 1) le altre pagine non vengono nemmeno decodificate."""
+    contatore = [0]
+
+    def prendi() -> bool:
+        contatore[0] += 1
+        return contatore[0] in solo
+
+    filtro = prendi if solo is not None else None
     for n, p in enumerate(file, start=1):
         if p.suffix.lower() == ".pdf":
-            yield from _leggi_pdf(p, n, m)
+            yield from _leggi_pdf(p, n, m, filtro)
         else:
-            yield from _leggi_immagine(p, n, m)
+            yield from _leggi_immagine(p, n, m, filtro)
 
 
 def leggi_pagine(file: list[Path], m) -> list[PaginaGrezza]:
@@ -1306,6 +1324,17 @@ def _versioni(m) -> dict:
     return v
 
 
+def _elenco_pagine(pagine: list[int]) -> str:
+    """[1, 2, 3, 5] -> «1–3, 5»."""
+    gruppi: list[list[int]] = []
+    for n in sorted(pagine):
+        if gruppi and n == gruppi[-1][-1] + 1:
+            gruppi[-1].append(n)
+        else:
+            gruppi.append([n])
+    return ", ".join(str(g[0]) if len(g) == 1 else f"{g[0]}–{g[-1]}" for g in gruppi)
+
+
 def _mb(n: int) -> str:
     return f"{n / MB:.2f}".replace(".", ",") + " MB"
 
@@ -1337,6 +1366,8 @@ def _analizza_argomenti(argv):
                    help="nei PDF che contengono foto (es. scansioni di WhatsApp) cerca il foglio, "
                         "corregge la prospettiva e ritaglia, come per le foto")
     p.add_argument("--senza-ocr", action="store_true", help="non aggiunge il testo ricercabile")
+    p.add_argument("--analizza", action="store_true",
+                   help="non crea file: prova alcune pagine e consiglia le opzioni, con il peso stimato")
     p.add_argument("--limite-mb", type=float, help="limite per file personalizzato, in MB")
     p.add_argument("--rapporto", help="file JSON del rapporto (predefinito: accanto al PDF)")
     p.add_argument("--anteprima", action="store_true",
@@ -1344,10 +1375,89 @@ def _analizza_argomenti(argv):
     return p.parse_args(argv)
 
 
+def _campione(totale: int, massimo: int = 3) -> list[int]:
+    """Pagine da provare (da 1): prima, centrale e ultima."""
+    return sorted({1, (totale + 1) // 2, totale})[:massimo] if totale else []
+
+
+def analizza(file: list[Path], m) -> dict:
+    """Pre-scansione: elabora alcune pagine in tutte le modalità, senza scrivere nulla.
+
+    Due passate sulle sole pagine campione: prima si decide se i PDF contengono foto
+    (bordi trovati nella maggioranza), poi si stimano i pesi con quella stessa scelta,
+    così le stime corrispondono alle opzioni consigliate. Peso senza OCR, profilo deposito."""
+    totale = conta_pagine(file, m)
+    campione = _campione(totale)
+    profilo = PROFILI["deposito"]
+    provati = bordi = 0
+    for g in itera_pagine(file, m, set(campione)):
+        if g.origine == "pdf":
+            provati += 1
+            if elabora_pagina(replace(g, origine="pdf-foto"), profilo, m, "bn").prospettiva == "corretta":
+                bordi += 1
+        del g
+    cerca = provati > 0 and bordi * 2 > provati
+    pesi = {"auto": 0, "bn": 0, "grigio": 0, "colore": 0}
+    scelte_auto: list[str] = []
+    da_guardare: list[str] = []
+    indice = 0
+    for g in itera_pagine(file, m, set(campione)):
+        # Indice a parte: zip ed enumerate tratterrebbero la pagina precedente nella loro tupla
+        numero = campione[indice]
+        indice += 1
+        if cerca and g.origine == "pdf":
+            g = replace(g, origine="pdf-foto")
+        auto = elabora_pagina(g, profilo, m, None)
+        scelte_auto.append(auto.modalita)
+        if auto.modalita != "bn":
+            da_guardare.append(f"{numero} ({'colore' if auto.modalita == 'colore' else 'tratti grigi'})")
+        pesi["auto"] += len(auto.dati)
+        for modalita in ("bn", "grigio", "colore"):
+            pesi[modalita] += len(auto.dati) if modalita == auto.modalita else \
+                len(elabora_pagina(g, profilo, m, modalita).dati)
+        del g, auto
+    fattore = totale / max(1, len(campione))
+    stime = {k: int(v * fattore) for k, v in pesi.items()}
+    consigli: list[str] = ["--cerca-bordi"] if cerca else []
+    if stime["bn"] * 3 <= stime["auto"]:
+        consigli += ["--modalita", "bn"]
+    return {"pagine": totale, "provate": len(campione), "stime": stime, "scelte_auto": scelte_auto,
+            "da_guardare": da_guardare, "pdf_provati": provati, "pdf_con_bordi": bordi,
+            "peso_originale": sum(f.stat().st_size for f in file), "consigli": consigli}
+
+
+def stampa_analisi(a: dict) -> None:
+    print(f"Analisi: {a['pagine']} pagine, provate {a['provate']} (nessun file creato).")
+    print(f"Peso dell'originale: {_mb(a['peso_originale'])}.")
+    s = a["stime"]
+    conteggio = {k: a["scelte_auto"].count(k) for k in ("bn", "grigio", "colore")}
+    print(f"Scelta automatica sulle pagine provate: {conteggio['bn']} bianco e nero, "
+          f"{conteggio['grigio']} grigio, {conteggio['colore']} colore.")
+    print(f"Peso stimato: automatico {_mb(s['auto'])}; bianco e nero {_mb(s['bn'])}; "
+          f"grigio {_mb(s['grigio'])}; colore {_mb(s['colore'])}.")
+    if a["pdf_provati"]:
+        print(f"Bordi del foglio trovati: {a['pdf_con_bordi']} su {a['pdf_provati']} pagine provate"
+              + (": il PDF sembra contenere foto." if "--cerca-bordi" in a["consigli"]
+                 else ": sembra una scansione già piana."))
+    if "--modalita" in a["consigli"]:
+        print("Il bianco e nero pesa molto meno: va bene se il documento è solo testo stampato. "
+              "Con annotazioni a matita o timbri e firme da conservare in colore, resta su automatico.")
+        if a["da_guardare"]:
+            print("Pagine da guardare prima di scegliere il bianco e nero: " + ", ".join(a["da_guardare"])
+                  + ". Puoi tenerle così con --modalita-pagina N:grigio o N:colore.")
+    print("Opzioni consigliate: " + (" ".join(a["consigli"]) if a["consigli"] else "nessuna (va bene così)"))
+    print("Le stime valgono per il profilo deposito, senza il testo ricercabile, che aggiunge poco.")
+
+
 def esegui(argv=None) -> int:
+    global _IN_ANALISI
     args = _analizza_argomenti(argv)
+    _IN_ANALISI = bool(args.analizza)
     m = _importa_dipendenze()
     file = raccogli_ingressi(args.ingressi)
+    if args.analizza:
+        stampa_analisi(analizza(file, m))
+        return 0
     uscita = Path(args.uscita) if args.uscita else uscita_libera(file[0])
     if args.limite_mb is not None and not (math.isfinite(args.limite_mb) and args.limite_mb > 0):
         raise ErroreUtente("--limite-mb deve essere un numero maggiore di zero")
@@ -1562,10 +1672,15 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         print(f"Testo ricercabile: in parte ({con_testo} su {len(caratteri)} pagine).")
     else:
         print("Testo ricercabile: no.")
+    # Avvisi uguali su più pagine in una riga sola («Avviso pagine 1–6: ...»)
+    per_avviso: dict[str, list[int]] = {}
     for i, e in enumerate(elaborate, start=1):
-        avvisi_pagina = [a for a in e.avvisi if a != "dimensione reale stimata come A4"]
-        if avvisi_pagina:
-            print(f"Avviso pagina {i}: " + "; ".join(avvisi_pagina))
+        for a in e.avvisi:
+            if a != "dimensione reale stimata come A4":
+                per_avviso.setdefault(a, []).append(i)
+    for a, pagine in per_avviso.items():
+        etichetta = "pagina" if len(pagine) == 1 else "pagine"
+        print(f"Avviso {etichetta} {_elenco_pagine(pagine)}: {a}")
     for a in avvisi_generali:
         print("Avviso: " + a)
     if parti:
@@ -1614,7 +1729,10 @@ def main(argv=None) -> int:
             log.exception("errore interno")
         except Exception:  # noqa: BLE001  il log non deve mai produrre traceback a video
             pass
-        print(f"Errore interno ({type(e).__name__}). I dettagli tecnici sono nel file .log accanto all'uscita.")
+        if _IN_ANALISI:
+            print(f"Errore interno durante l'analisi ({type(e).__name__}). Nessun file è stato creato.")
+        else:
+            print(f"Errore interno ({type(e).__name__}). I dettagli tecnici sono nel file .log accanto all'uscita.")
         return 1
     finally:
         # Ogni esecuzione chiude i propri file di log: chiamate ripetute non li accumulano.
