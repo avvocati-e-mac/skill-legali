@@ -89,6 +89,7 @@ RITI = {
 }
 
 MB = 1_000_000
+MARGINE_ANGOLI = 0.2   # quanto gli angoli indicati a mano possono uscire dalla foto
 _IN_ANALISI = False   # con --analizza non si crea nessun file, nemmeno il .log
 
 log = logging.getLogger("ottimizza")
@@ -402,7 +403,9 @@ def problema_angoli(q, w: int, h: int, np, cv2) -> str | None:
     q = np.asarray(q, dtype=np.float64).reshape(4, 2)
     if not np.all(np.isfinite(q)):
         return "valori non numerici"
-    margine = 0.02 * max(w, h)
+    # Gli angoli possono stare un po' fuori dalla foto: nelle scansioni del telefono il
+    # foglio esce spesso dall'inquadratura; la parte mancante diventa bianca.
+    margine = MARGINE_ANGOLI * max(w, h)
     if q[:, 0].min() < -margine or q[:, 1].min() < -margine \
             or q[:, 0].max() > w + margine or q[:, 1].max() > h + margine:
         return "angoli fuori dalla foto"
@@ -888,8 +891,9 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         else:
             stato_prospettiva = "non trovata"
             if pagina.origine == "pdf-foto":
-                avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. angoli.py "
-                              "non legge i PDF: se serve, rifai la scansione o salva la pagina come immagine")
+                avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. Se il foglio "
+                              "è storto o esce dalla foto, indica gli angoli a mano (angoli.py o il pulsante "
+                              "nella finestra) e rilancia")
             else:
                 avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. Se la foto "
                               "contiene anche il tavolo, indica gli angoli con angoli.py e rilancia")
@@ -899,8 +903,15 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     # gli angoli (manuali o trovati) descrivono un foglio più grande della foto.
     sa = min(1.0, math.sqrt(PIXEL_MASSIMI / max(1.0, larghezza * altezza)) * 0.99)
     Ma = np.diag([sa, sa, 1.0]) @ M
+    # Angoli fuori dalla foto (foglio che esce dall'inquadratura): la parte mancante è bianca,
+    # non il bordo ripetuto, che allungherebbe in strisce i segni sul margine (falso colore).
+    fuori = trovata is not None and trovata.get("trovata") and bool(
+        (trovata["angoli"][:, 0].min() < 0) or (trovata["angoli"][:, 1].min() < 0)
+        or (trovata["angoli"][:, 0].max() > w - 1) or (trovata["angoli"][:, 1].max() > h - 1))
     anteprima = cv2.warpPerspective(bgr, Ma, (max(1, int(larghezza * sa)), max(1, int(altezza * sa))),
-                                    flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                                    flags=cv2.INTER_LINEAR,
+                                    borderMode=cv2.BORDER_CONSTANT if fuori else cv2.BORDER_REPLICATE,
+                                    borderValue=(255, 255, 255))
     angolo = stima_inclinazione(cv2.cvtColor(anteprima, cv2.COLOR_BGR2GRAY), m)
     if abs(angolo) < 0.15:
         angolo = 0.0
@@ -1441,13 +1452,14 @@ def stampa_analisi(a: dict) -> None:
     if a["pdf_provati"]:
         print(f"Bordi del foglio trovati: {a['pdf_con_bordi']} su {a['pdf_provati']} pagine provate"
               + (": il PDF sembra contenere foto." if "--cerca-bordi" in a["consigli"]
-                 else ": sembra una scansione già piana."))
+                 else ". Se il foglio è storto o esce dalla foto, indica gli angoli a mano."))
     if "--modalita" in a["consigli"]:
         print("Il bianco e nero pesa molto meno: va bene se il documento è solo testo stampato. "
               "Con annotazioni a matita o timbri e firme da conservare in colore, resta su automatico.")
         if a["da_guardare"]:
             print("Pagine da guardare prima di scegliere il bianco e nero: " + ", ".join(a["da_guardare"])
-                  + ". Puoi tenerle così con --modalita-pagina N:grigio o N:colore.")
+                  + ". Se in bianco e nero si leggono male, rifai solo quelle in grigio o a colori "
+                  "(dal Terminale: --modalita-pagina N:grigio).")
     print("Opzioni consigliate: " + (" ".join(a["consigli"]) if a["consigli"] else "nessuna (va bene così)"))
     print("Le stime valgono per il profilo deposito, senza il testo ricercabile, che aggiunge poco.")
 

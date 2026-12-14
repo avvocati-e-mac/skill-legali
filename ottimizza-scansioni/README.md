@@ -45,8 +45,10 @@ Dopo la prima installazione puoi chiedere all'assistente di **creare un collegam
 
 1. **Aggiungi file…** oppure **Aggiungi cartella…**: le pagine seguono l'ordine dell'elenco;
 2. scegli **profilo** e **rito**; solo con il profilo **Deposito** puoi scegliere anche il **colore** (per esempio «Bianco e nero», più leggero);
-3. premi **Ottimizza**: il riepilogo compare nella finestra, il PDF nasce accanto al primo file e, se lo hai scelto, si apre l'anteprima prima/dopo;
-4. **Apri la cartella del risultato** e controlla il PDF.
+3. se vuoi un consiglio, premi **Analizza**: in circa un minuto prova alcune pagine, ti mostra il peso stimato per ogni scelta di colore nel profilo Deposito, senza testo ricercabile, e imposta le opzioni consigliate compatibili con le scelte attuali, che puoi cambiare;
+4. se il PDF contiene foto con il tavolo ai bordi o il foglio a trapezio (tipico delle scansioni del telefono o di WhatsApp), spunta **«Il PDF contiene foto»**; se il foglio non viene trovato, usa **Indica gli angoli a mano…**: trascina i 4 angoli su ogni pagina, anche nella cornice grigia se il foglio esce dalla foto, e premi Invio per salvare oppure Esc per saltare. Per questa funzione scegli i singoli file con **Aggiungi file…**;
+5. premi **Ottimizza**: una barra mostra che sta lavorando, il riepilogo compare nella finestra (con **Copia il riepilogo** lo copi), il PDF nasce accanto al primo file e, se lo hai scelto, si apre l'anteprima prima/dopo;
+6. **Apri la cartella del risultato** e controlla il PDF.
 
 L'assistente non partecipa: tutto resta sul tuo computer. Per togliere il collegamento basta cestinarlo. Se sposti o aggiorni la skill, chiedi all'assistente di rifarlo.
 

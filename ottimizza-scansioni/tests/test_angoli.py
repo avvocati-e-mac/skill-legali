@@ -81,6 +81,30 @@ class TestAngoliManuali(unittest.TestCase):
                 self.assertNotEqual(pag["prospettiva"], "manuale")
                 self.assertTrue(any("angoli indicati a mano non usati" in a for a in pag["avvisi"]))
 
+    def test_angoli_un_po_fuori_dalla_foto_accettati(self):
+        """Prova reale: nelle scansioni del telefono il foglio esce dall'inquadratura.
+        Angoli fino al 20% fuori dalla foto si usano; la parte mancante resta bianca."""
+        with tempfile.TemporaryDirectory() as t:
+            foto = self._foto(Path(t))
+            angoli.salva_angoli(foto, [[-150, 250], [900, 250], [900, 1100], [-150, 1100]], 1200, 1600)
+            pag = self._esegui(foto)["pagine"][0]
+            self.assertEqual(pag["prospettiva"], "manuale", pag["avvisi"])
+
+    def test_angoli_fuori_parte_mancante_bianca_niente_falso_colore(self):
+        """Astra: col bordo ripetuto pochi pixel rossi sul margine diventavano una striscia
+        e la pagina finiva a colori. La parte fuori dalla foto deve essere bianca."""
+        with tempfile.TemporaryDirectory() as t:
+            img = np.full((1600, 1200, 3), 245, np.uint8)
+            for y in range(200, 1400, 60):
+                cv2.putText(img, "Tribunale di Ravenna 12/03/2026", (60, y), 0, 1.2, (20, 20, 20), 3)
+            img[800:810, 0:2] = (20, 20, 230)   # pochi pixel rossi proprio sul bordo
+            foto = Path(t) / "bordo.jpg"
+            Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)).save(foto, quality=95)
+            angoli.salva_angoli(foto, [[-200, 0], [1199, 0], [1199, 1599], [-200, 1599]], 1200, 1600)
+            pag = self._esegui(foto)["pagine"][0]
+            self.assertEqual(pag["prospettiva"], "manuale", pag["avvisi"])
+            self.assertEqual(pag["modalita"], "bn")
+
     def test_file_senza_impronta_o_malformato_non_usato(self):
         for contenuto in ({"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]]},
                           {"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]], "foto": "errata"}):

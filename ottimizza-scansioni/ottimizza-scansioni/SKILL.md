@@ -77,8 +77,15 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    spiega le sei informazioni richieste e attendi un sì esplicito prima di installare.
    Senza Tesseract si può procedere lo stesso: il PDF sarà pulito e leggero, ma
    non ricercabile.
-3. **Esegui o fai eseguire** il comando (vedi sotto).
-4. **Riferisci il riepilogo**:
+3. **Analisi preliminare** (consigliata): esegui o fai eseguire lo stesso comando con
+   `--analizza`. Non crea file: prova fino a 3 pagine e stampa il peso stimato in
+   automatico, bianco e nero, grigio e colore e la riga «Opzioni consigliate»; quando
+   consiglia il bianco e nero, elenca anche le pagine del campione con colore o tratti
+   grigi. Le stime riguardano il profilo deposito, senza testo ricercabile: proponi solo
+   opzioni compatibili con il profilo scelto e lascia decidere l'utente, ricordando di
+   guardare le pagine indicate se sceglie il bianco e nero.
+4. **Esegui o fai eseguire** il comando (vedi sotto).
+5. **Riferisci il riepilogo**:
    - peso prima e dopo, pagine per modalità, testo ricercabile (sì, in parte o no);
    - avvisi per pagina: «bordi non trovati», «risoluzione molto bassa»,
      «poco testo riconosciuto»;
@@ -87,7 +94,7 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
      dillo chiaramente: il PDF esiste, ma così non va depositato.
    Se l'utente rilancia sugli stessi file, il nuovo risultato si chiama
    `.ottimizzato-2.pdf`, `-3` e così via: i precedenti non vengono toccati.
-5. **Controllo a vista**: proponi `--anteprima`, che apre sul computer
+6. **Controllo a vista**: proponi `--anteprima`, che apre sul computer
    dell'utente il confronto «prima | dopo». L'anteprima è ridotta: serve a
    controllare numero, ordine, orientamento e ritaglio delle pagine. Cifre,
    virgole, timbri e firme si controllano ingrandendo il PDF finale accanto
@@ -98,10 +105,14 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    con `--senza-ritaglio`. Se il PDF è una scansione di WhatsApp o del telefono con
    tavolo ai bordi o pagina a trapezio, rilancia con `--cerca-bordi`. Spesso la foto non si può rifare: se compare «bordi non
    trovati» e la foto contiene anche il tavolo, fai eseguire all'utente
-   `'<PY>' '<SKILL>/scripts/angoli.py' 'foto.jpg'`. Si apre una finestra sul suo
-   computer: trascina i 4 angoli sul foglio e preme Invio. Poi rilancia
+   `'<PY>' '<SKILL>/scripts/angoli.py' 'foto.jpg'`. Vale anche per un PDF di foto
+   (scansioni di WhatsApp in cui il foglio esce dall'inquadratura). Sul suo
+   computer si apre una finestra per foto o per pagina: trascina i 4 angoli sul
+   foglio e preme Invio, oppure Esc per saltare. Se il foglio esce dalla foto, gli
+   angoli si possono portare nella cornice grigia intorno (fino a circa il 20%):
+   la parte mancante del foglio resta bianca. Poi rilancia
    `ottimizza.py`, che usa da solo gli angoli salvati. Gli angoli valgono
-   solo per quella foto: se la foto cambia, o se gli angoli non formano un
+   solo per quella foto o quel PDF: se il file cambia, o se gli angoli non formano un
    foglio plausibile, il programma li ignora e lo dice. La finestra la guarda
    l'utente, mai l'assistente.
 
@@ -130,7 +141,7 @@ Windows (PowerShell):
 | `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio 300 dpi, colore 250 dpi |
 | `--profilo conserva` | nessun ritaglio né ritocco: JPEG, PNG e TIFF ordinari entrano nel PDF identici; quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina; solo OCR; più pesante |
 | `--profilo fedele` | ritaglio e raddrizzamento, sempre a colori, 300 dpi, nessuna correzione della luce; l'immagine viene comunque ricampionata e ricompressa |
-| `--cerca-bordi` | per i PDF che contengono foto (scansioni di WhatsApp o di app del telefono): cerca il foglio, corregge la prospettiva e ritaglia come per le foto. Senza questa opzione i PDF si trattano come scansioni già piane. Non vale con `conserva` né con `--senza-ritaglio`; `angoli.py` non legge i PDF |
+| `--cerca-bordi` | per i PDF che contengono foto (scansioni di WhatsApp o di app del telefono): cerca il foglio, corregge la prospettiva e ritaglia come per le foto. Senza questa opzione i PDF si trattano come scansioni già piane. Non vale con `conserva` né con `--senza-ritaglio`. Se i bordi non si trovano, usa `angoli.py` sul PDF |
 | `--senza-ritaglio` | tiene la foto intera: utile se il ritaglio automatico taglia una parte del foglio o se nella foto ci sono più fogli |
 | `--profilo atto-della-parte-penale` | bianco e nero 200 dpi: nel penale, atti formati personalmente dalle parti e depositati come atto principale (art. 15, lett. g, specifiche DGSIA 2024) |
 | `--rito ...` | controlla i limiti di peso e divide il PDF se necessario |
@@ -138,6 +149,7 @@ Windows (PowerShell):
 | `--modalita-pagina 3:colore` | forza la modalità di una pagina (ripetibile) |
 | `--senza-ocr` | niente testo ricercabile |
 | `--anteprima` | crea e apre il confronto «prima \| dopo» per l'utente |
+| `--analizza` | non crea file: prova alcune pagine, stima il peso per modalità e consiglia le opzioni |
 
 Codici d'uscita: 0 riuscito; 2 ingresso non valido; 3 PDF rifiutato (firmato o
 nativo); 4 file d'uscita già esistente; 5 componenti mancanti; 1 errore interno.

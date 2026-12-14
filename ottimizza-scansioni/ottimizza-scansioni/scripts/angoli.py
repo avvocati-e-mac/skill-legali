@@ -174,13 +174,20 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
     radice.title(titolo)
     schermo_w, schermo_h = radice.winfo_screenwidth() * 0.9, radice.winfo_screenheight() * 0.85
     s = min(schermo_w / w, schermo_h / h, 1.0)
+    # Cornice grigia intorno alla foto: gli angoli si possono portare anche fuori,
+    # quando il foglio esce dall'inquadratura (la parte mancante diventerà bianca).
+    import ottimizza  # noqa: PLC0415
+    s = s / (1 + 2 * ottimizza.MARGINE_ANGOLI * 0.9)
     vista = img.resize((max(1, int(w * s)), max(1, int(h * s))))
+    bordo = int(ottimizza.MARGINE_ANGOLI * 0.9 * max(vista.width, vista.height))
     foto_tk = ImageTk.PhotoImage(vista)
-    tela = tk.Canvas(radice, width=vista.width, height=vista.height, highlightthickness=0)
+    tela = tk.Canvas(radice, width=vista.width + 2 * bordo, height=vista.height + 2 * bordo,
+                     highlightthickness=0, background="#606060")
     tela.pack()
-    tela.create_image(0, 0, anchor="nw", image=foto_tk)
-    tk.Label(radice, text="Trascina i 4 cerchi sugli angoli del foglio. Invio = salva, Esc = salta.").pack()
-    punti = [[x * s, y * s] for x, y in _proposta(np.array(img))]
+    tela.create_image(bordo, bordo, anchor="nw", image=foto_tk)
+    tk.Label(radice, text="Trascina i 4 cerchi sugli angoli del foglio, anche nella cornice grigia se il "
+                          "foglio esce dalla foto. Invio = salva, Esc = salta.").pack()
+    punti = [[x * s + bordo, y * s + bordo] for x, y in _proposta(np.array(img))]
     esito = {"salva": False}
     attivo = {"i": None}
 
@@ -198,7 +205,8 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
 
     def trascina(ev):
         if attivo["i"] is not None:
-            punti[attivo["i"]] = [min(max(ev.x, 0), vista.width), min(max(ev.y, 0), vista.height)]
+            punti[attivo["i"]] = [min(max(ev.x, 0), vista.width + 2 * bordo),
+                                  min(max(ev.y, 0), vista.height + 2 * bordo)]
             disegna()
 
     def fine(salva):
@@ -214,7 +222,7 @@ def scegli_immagine(img, titolo: str = "Angoli del foglio - Invio salva, Esc sal
     radice.mainloop()
     if not esito["salva"]:
         return None
-    return [[x / s, y / s] for x, y in punti], w, h
+    return [[(x - bordo) / s, (y - bordo) / s] for x, y in punti], w, h
 
 
 def _angoli_pdf(pdf: Path, n: int) -> int:
