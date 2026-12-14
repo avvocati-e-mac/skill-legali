@@ -476,6 +476,27 @@ class TestRedTeam2(unittest.TestCase):
             self.assertEqual(codice, 0, out)
             self.assertIn("in parte (1 su 2 pagine)", out)
 
+    def test_suggerimento_bianco_e_nero_se_tutto_grigio(self):
+        """Prova reale: una fotocopia di sentenza andava tutta in grigio (10 volte più pesante)."""
+        import cv2
+        with tempfile.TemporaryDirectory() as t:
+            cartella = Path(t)
+            img = np.full((1400, 1000, 3), 250, np.uint8)
+            for y in range(150, 1100, 70):
+                cv2.putText(img, "Tribunale di Ravenna 12/03/2026", (60, y), 0, 1.2, (20, 20, 20), 3)
+            cv2.line(img, (80, 1200), (900, 1210), (150, 150, 150), 3)   # tratto grigio isolato
+            png = cartella / "a.png"
+            Image.fromarray(img).save(png, dpi=(150, 150))
+            u = cartella / "u.pdf"
+            codice, out, _ = _esegui([str(png), "--uscita", str(u), "--senza-ocr", "--senza-ritaglio"])
+            self.assertEqual(codice, 0, out)
+            self.assertIn("1 grigio", out)
+            self.assertIn("prova --modalita bn", out)
+            u2 = cartella / "u2.pdf"
+            codice, out, _ = _esegui([str(png), "--uscita", str(u2), "--senza-ocr", "--modalita", "grigio"])
+            self.assertEqual(codice, 0, out)
+            self.assertNotIn("prova --modalita bn", out)
+
     def test_terminale_senza_nomi_in_un_processo_separato(self):
         """Riservatezza sui descrittori veri (anche messaggi scritti da librerie native)."""
         import subprocess

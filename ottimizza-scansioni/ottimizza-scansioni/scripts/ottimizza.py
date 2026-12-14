@@ -1535,6 +1535,13 @@ def _esegui_lavoro(args, m, file: list[Path], uscita: Path, rapporto_path: Path,
         print("Pagine: immagini originali, senza ritagli né ritocchi (profilo conserva).")
     else:
         print(f"Pagine: {conteggio['bn']} bianco e nero, {conteggio['grigio']} grigio, {conteggio['colore']} colore.")
+        # Scelta automatica prudente: segni grigi isolati (matita, ma anche macchie di
+        # fotocopia) mandano la pagina in grigio. Se è successo a tutte, si suggerisce la prova.
+        if (args.modalita == "auto" and not args.modalita_pagina and not profilo["modalita_fissa"]
+                and elaborate and conteggio["grigio"] == len(elaborate)):
+            print("Suggerimento: tutte le pagine sono in grigio. Se il documento è solo testo stampato, "
+                  "senza annotazioni a matita, prova --modalita bn: di solito pesa molto meno. "
+                  "Poi controlla a vista timbri e firme.")
     con_testo = sum(1 for c in caratteri if c > 0)
     if con_testo == len(caratteri) and caratteri:
         print("Testo ricercabile: sì, in tutte le pagine.")

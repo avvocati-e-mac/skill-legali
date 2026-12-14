@@ -132,7 +132,7 @@ Windows (PowerShell):
 | `--senza-ritaglio` | tiene la foto intera: utile se il ritaglio automatico taglia una parte del foglio o se nella foto ci sono più fogli |
 | `--profilo atto-della-parte-penale` | bianco e nero 200 dpi: nel penale, atti formati personalmente dalle parti e depositati come atto principale (art. 15, lett. g, specifiche DGSIA 2024) |
 | `--rito ...` | controlla i limiti di peso e divide il PDF se necessario |
-| `--modalita bn\|grigio\|colore` | forza la modalità per tutte le pagine |
+| `--modalita bn\|grigio\|colore` | forza la modalità per tutte le pagine. Se la scelta automatica mette tutte le pagine in grigio (il riepilogo lo suggerisce), proponi all'utente una seconda prova con `--modalita bn` e `--uscita` diversa: le fotocopie di testo stampato hanno macchie grigie che somigliano alla matita, e in bianco e nero pesano molto meno. Decide l'utente guardando l'anteprima |
 | `--modalita-pagina 3:colore` | forza la modalità di una pagina (ripetibile) |
 | `--senza-ocr` | niente testo ricercabile |
 | `--anteprima` | crea e apre il confronto «prima \| dopo» per l'utente |
