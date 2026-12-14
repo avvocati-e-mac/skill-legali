@@ -55,6 +55,11 @@ PROFILI = {
         "correggi_luce": False,
         "modalita_fissa": "colore",
     },
+    # Nessuna elaborazione dell'immagine: le foto entrano nel PDF così come sono
+    # (JPEG senza ricompressione), si aggiunge solo l'OCR. Più pesante, ma nulla cambia.
+    "conserva": {
+        "dpi": {}, "qualita_jpeg": {}, "correggi_luce": False, "modalita_fissa": None,
+    },
     "atto-della-parte-penale": {
         "dpi": {"bn": 200, "grigio": 200, "colore": 200},
         "qualita_jpeg": {"grigio": 80, "colore": 80},
@@ -283,7 +288,8 @@ def controlla_pdf(p: Path, m) -> None:
             ha_immagine_grande = False
             larghezza, altezza = pagina.get_size()
             for obj in pagina.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE]):
-                l, b, r, t = obj.get_pos()
+                # pypdfium2 5 ha get_bounds; le versioni 4 avevano get_pos
+                l, b, r, t = obj.get_bounds() if hasattr(obj, "get_bounds") else obj.get_pos()
                 if (r - l) * (t - b) >= 0.6 * larghezza * altezza:
                     ha_immagine_grande = True
                     break
@@ -602,7 +608,7 @@ def _tinta_carta(lab, np):
     return float(np.median(chiari[:, 1])), float(np.median(chiari[:, 2]))
 
 
-def maschera_colore(lab, np, cv2, soglia_croma: float = 15.0):
+def maschera_colore(lab, np, cv2, soglia_croma: float = 15.0, area_minima: int = 0):
     """Pixel colorati (croma CIELAB oltre soglia), al netto della tinta della carta."""
     a0, b0 = _tinta_carta(lab, np)
     a = lab[..., 1].astype(np.float32) - a0
@@ -611,7 +617,15 @@ def maschera_colore(lab, np, cv2, soglia_croma: float = 15.0):
     L = lab[..., 0].astype(np.float32)
     valida = (L > 0.15 * 255)  # sul nero quasi puro il croma è rumore
     maschera = ((croma > soglia_croma) & valida).astype(np.uint8) * 255
-    maschera = cv2.morphologyEx(maschera, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if area_minima:
+        # Toglie i puntini isolati (rumore) ma non i tratti sottili e lunghi di una sigla,
+        # che un'apertura morfologica cancellerebbe.
+        n, etichette, stats, _ = cv2.connectedComponentsWithStats(maschera, connectivity=8)
+        tenere = np.zeros(n, np.uint8)
+        tenere[1:] = (stats[1:, cv2.CC_STAT_AREA] >= area_minima) * 255
+        maschera = tenere[etichette]
+    else:
+        maschera = cv2.morphologyEx(maschera, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     return maschera, croma
 
 
@@ -666,7 +680,7 @@ SOGLIE_CLASSIFICA = {
 }
 
 
-def misure_pagina(bgr, m) -> dict:
+def misure_pagina(bgr, m, cornice: float = 0.04) -> dict:
     """Misure usate dalla classificazione (anche per i test e la taratura)."""
     np, cv2 = m["numpy"], m["cv2"]
     s = SOGLIE_CLASSIFICA
@@ -674,12 +688,13 @@ def misure_pagina(bgr, m) -> dict:
     scala = 1240.0 / max(1, min(h, w))
     if scala < 1:
         bgr = cv2.resize(bgr, (int(w * scala), int(h * scala)), interpolation=cv2.INTER_AREA)
-    # Esclude una cornice del 4%: ai bordi restano spesso lembi dello sfondo (tavolo, dita).
+    # Esclude una cornice (4% se il foglio non è stato ritagliato): ai bordi restano
+    # spesso lembi dello sfondo (tavolo, dita). Se il ritaglio c'è, basta l'1%.
     hh, ww = bgr.shape[:2]
-    my, mx = int(hh * 0.04), int(ww * 0.04)
+    my, mx = int(hh * cornice), int(ww * cornice)
     bgr = bgr[my:hh - my, mx:ww - mx]
     lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
-    maschera, croma = maschera_colore(lab, np, cv2)
+    maschera, croma = maschera_colore(lab, np, cv2, area_minima=12)
     quota = float((maschera > 0).mean())
     picco = float(np.percentile(croma[maschera > 0], 99)) if maschera.any() else 0.0
     L = lab[..., 0]
@@ -694,7 +709,17 @@ def misure_pagina(bgr, m) -> dict:
     return {"quota_colore": quota, "picco_croma": picco, "quota_grigi": estesi}
 
 
-def classifica_pagina(bgr, m) -> str:
+def _colore_da_misure(mis: dict) -> bool:
+    s = SOGLIE_CLASSIFICA
+    return mis["quota_colore"] > s["quota_colore"] or (
+        mis["quota_colore"] > s["quota_timbro"] and mis["picco_croma"] > s["picco_croma"])
+
+
+def e_colorata(bgr, m, cornice: float = 0.04) -> bool:
+    return _colore_da_misure(misure_pagina(bgr, m, cornice))
+
+
+def classifica_pagina(bgr, m, cornice: float = 0.04) -> str:
     """Decide fra 'colore', 'grigio' e 'bn'. Nel dubbio sceglie il grigio.
 
     Colore: croma oltre soglia su una quota non trascurabile di pixel, oppure un
@@ -702,9 +727,8 @@ def classifica_pagina(bgr, m) -> str:
     grigio isolato, cioè lontano dal nucleo nero dei caratteri (matita, foto, retini).
     """
     s = SOGLIE_CLASSIFICA
-    mis = misure_pagina(bgr, m)
-    if mis["quota_colore"] > s["quota_colore"] or (
-            mis["quota_colore"] > s["quota_timbro"] and mis["picco_croma"] > s["picco_croma"]):
+    mis = misure_pagina(bgr, m, cornice)
+    if _colore_da_misure(mis):
         return "colore"
     if mis["quota_grigi"] > s["quota_grigi"]:
         return "grigio"
@@ -765,7 +789,8 @@ def altezza_caratteri(grigio, m) -> float | None:
     return float(np.median(scelti))
 
 
-def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str | None = None) -> PaginaElaborata:
+def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str | None = None,
+                   ritaglio: bool = True) -> PaginaElaborata:
     np, cv2, Image = m["numpy"], m["cv2"], m["PIL"].Image
     avvisi: list[str] = []
     bgr = pagina.bgr
@@ -777,17 +802,17 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     M = np.eye(3, dtype=np.float64)
     larghezza, altezza = float(w), float(h)
     trovata = None
-    manuali = pagina.angoli_manuali
+    manuali = pagina.angoli_manuali if ritaglio else None
     if manuali is not None:
         problema = problema_angoli(manuali, w, h, np, cv2)
         if problema:
             avvisi.append(f"angoli indicati a mano non usati ({problema}): rifalli con angoli.py")
             manuali = None
-    if pagina.avviso_angoli:
+    if pagina.avviso_angoli and ritaglio:
         avvisi.append(pagina.avviso_angoli)
     if manuali is not None:
         trovata = {"trovata": True, "angoli": _ordina_angoli(np.array(manuali, dtype=np.float32), np)}
-    elif pagina.origine == "foto" or pagina.dpi_dichiarati is None:
+    elif ritaglio and (pagina.origine == "foto" or pagina.dpi_dichiarati is None):
         # Prima il metodo geometrico, preciso quando i bordi sono netti; poi il modello.
         trovata = trova_pagina(bgr, m)
         if not trovata["trovata"]:
@@ -816,8 +841,24 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     # 3. Risoluzione d'arrivo: dipende dalla modalità, che si decide sulla pagina raddrizzata
     dpi_origine = _dpi_stimati(pagina, larghezza, altezza, avvisi)
     luce = profilo["correggi_luce"]
-    provvisoria = correggi_luce(anteprima, m) if luce else anteprima
-    modalita = modalita_forzata or profilo["modalita_fissa"] or classifica_pagina(provvisoria, m)
+    modalita = modalita_forzata or profilo["modalita_fissa"]
+    if not modalita:
+        # Cornice stretta solo per le scansioni: nelle foto, anche ritagliate, lungo i
+        # bordi restano spesso strisce di tavolo che sembrerebbero colore (prova DocUNet).
+        cornice = 0.01 if stato_prospettiva == "non richiesta" else 0.04
+        modalita = classifica_pagina(correggi_luce(anteprima, m) if luce else anteprima, m, cornice)
+        # Un segno colorato tenue (firma, timbro pallido) sbiancato dalla correzione della
+        # luce si cerca anche sulla pagina originale. Solo il colore: sull'originale le
+        # ombre sembrerebbero matita e manderebbero in grigio ogni foto. E solo se la pagina
+        # contiene il solo foglio: un tavolo colorato rimasto nella foto farebbe scattare il colore.
+        if modalita != "colore" and luce and stato_prospettiva != "non trovata" \
+                and e_colorata(anteprima, m, cornice):
+            modalita = "colore"
+        # Nelle scansioni (niente ombre) anche un tratto grigio tenue, che la correzione
+        # schiarisce, si cerca sull'originale: in quel caso niente bianco e nero.
+        if modalita == "bn" and luce and stato_prospettiva == "non richiesta" \
+                and classifica_pagina(anteprima, m, cornice) != "bn":
+            modalita = "grigio"
     dpi = int(profilo["dpi"][modalita])
     scala = dpi / dpi_origine
     if scala > 3.0:
@@ -880,6 +921,91 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
 # ---------------------------------------------------------------------------
 # PDF, OCR, limiti
 # ---------------------------------------------------------------------------
+
+def _dpi_validi(dpi):
+    """dpi utilizzabili (entrambi fra 50 e 2400), altrimenti None: la pagina andrà in un A4."""
+    try:
+        x, y = float(dpi[0]), float(dpi[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not (50 <= x <= 2400 and 50 <= y <= 2400) or round(x) in (72, 96):
+        return None
+    return (x, y)
+
+
+def assembla_conservativo(file: list[Path], destinazione: Path, m) -> tuple[list[PaginaElaborata], list[int]]:
+    """Profilo conserva: immagini nel PDF senza ritagli, ritocchi né ricompressione.
+
+    JPEG, PNG e TIFF compatibili entrano byte per byte (img2pdf). Gli altri (HEIC, WebP,
+    trasparenze, foto specchiate, TIFF multipagina) diventano PNG senza perdita; 16 bit e
+    CMYK diventano RGB a 8 bit, e il rapporto lo dice. Le pagine dei PDF di scansione sono
+    copiate tali e quali (rifiutati i PDF con livelli). Senza dpi validi la pagina è un A4."""
+    img2pdf, pikepdf, Image = m["img2pdf"], m["pikepdf"], m["PIL"].Image
+    from PIL import ImageOps  # noqa: PLC0415
+    a4 = img2pdf.get_layout_fun((img2pdf.mm_to_pt(LATO_CORTO_A4_MM), img2pdf.mm_to_pt(297)),
+                                fit=img2pdf.FitMode.into, auto_orient=True)
+    risultato = pikepdf.new()
+    pagine: list[PaginaElaborata] = []
+    numeri: list[int] = []
+    for n, p in enumerate(file, start=1):
+        if p.suffix.lower() == ".pdf":
+            controlla_pdf(p, m)
+            with pikepdf.open(p) as sorgente:
+                # Livelli facoltativi e simili vivono nel catalogo: copiando le sole pagine
+                # un contenuto nascosto diventerebbe visibile.
+                if "/OCProperties" in sorgente.Root:
+                    raise ErroreUtente("il PDF contiene livelli (contenuti visibili o nascosti): "
+                                       "il profilo conserva non può copiarlo fedelmente, allegalo così com'è", 3)
+                for pagina in sorgente.pages:
+                    risultato.pages.append(pagina)
+                    pagine.append(PaginaElaborata(b"", "pdf-originale", "originale", 0, 0, 0,
+                                                  "non richiesta", 0.0, None))
+                    numeri.append(n)
+            continue
+        _registra_heic(p)
+        with Image.open(p) as im:
+            fotogrammi = getattr(im, "n_frames", 1)
+            orientamento = im.getexif().get(274, 1) if hasattr(im, "getexif") else 1
+            grezzi = im.info.get("dpi")
+            # dpi scritti male nel file (per esempio uno dei due a zero) mandano in errore img2pdf
+            dpi_leggibili = grezzi is None or (
+                len(grezzi) >= 2 and all(isinstance(v, (int, float)) and v >= 1 for v in grezzi[:2]))
+            # Diretto: il file entra byte per byte. Le foto specchiate (EXIF 2, 4, 5, 7)
+            # img2pdf non le sa raddrizzare: si convertono.
+            diretto = (fotogrammi == 1 and im.format in ("JPEG", "PNG", "TIFF")
+                       and im.mode in ("1", "L", "RGB", "CMYK", "P") and orientamento in (1, 3, 6, 8)
+                       and dpi_leggibili)
+            for i in range(fotogrammi):
+                im.seek(i)
+                dpi = _dpi_validi(im.info.get("dpi"))
+                if diretto:
+                    dati = p.read_bytes()
+                    w, h = ImageOps.exif_transpose(im.copy()).size
+                    avvisi: list[str] = []
+                else:
+                    originale_modo = im.mode
+                    pagina_rgb = _in_rgb(ImageOps.exif_transpose(im.copy()), Image, m["numpy"])
+                    buf = io.BytesIO()
+                    # Il profilo colore si conserva solo se descrive ancora i dati (RGB)
+                    icc = im.info.get("icc_profile") if originale_modo in ("RGB", "RGBA") else None
+                    pagina_rgb.save(buf, format="PNG", dpi=dpi or (72, 72), icc_profile=icc)
+                    dati = buf.getvalue()
+                    w, h = pagina_rgb.size
+                    if originale_modo in ("RGB", "RGBA", "L", "LA", "P", "1"):
+                        avvisi = ["formato convertito in PNG, senza perdita"]
+                    else:
+                        avvisi = [f"immagine convertita in RGB a 8 bit (era {originale_modo}): "
+                                  "colori e sfumature possono cambiare leggermente"]
+                convertito = img2pdf.convert([dati], layout_fun=a4 if dpi is None else img2pdf.default_layout_fun,
+                                             rotation=img2pdf.Rotation.ifvalid)
+                with pikepdf.open(io.BytesIO(convertito)) as parziale:
+                    risultato.pages.append(parziale.pages[0])
+                pagine.append(PaginaElaborata(b"", "originale" if diretto else "png", "originale",
+                                              int(dpi[0]) if dpi else 0, w, h, "non richiesta", 0.0, None, avvisi))
+                numeri.append(n)
+    risultato.save(destinazione)
+    return pagine, numeri
+
 
 def assembla_pdf(pagine: list[PaginaElaborata], destinazione: Path, m) -> None:
     img2pdf = m["img2pdf"]
@@ -1050,6 +1176,8 @@ def _analizza_argomenti(argv):
                    help="forza la modalità per tutte le pagine")
     p.add_argument("--modalita-pagina", action="append", default=[], metavar="N:MODALITA",
                    help="forza la modalità di una pagina, es. 3:colore (ripetibile)")
+    p.add_argument("--senza-ritaglio", action="store_true",
+                   help="tiene la foto intera: nessun ritaglio né correzione della prospettiva")
     p.add_argument("--senza-ocr", action="store_true", help="non aggiunge il testo ricercabile")
     p.add_argument("--limite-mb", type=float, help="limite per file personalizzato, in MB")
     p.add_argument("--rapporto", help="file JSON del rapporto (predefinito: accanto al PDF)")
@@ -1096,22 +1224,33 @@ def esegui(argv=None) -> int:
             raise ErroreUtente("formato di --modalita-pagina non valido (usa N:bn, N:grigio o N:colore)")
 
     profilo = PROFILI[args.profilo]
-    grezze = leggi_pagine(file, m)
+    conserva = args.profilo == "conserva"
+    if conserva and (forzate or args.modalita != "auto" or args.senza_ritaglio):
+        raise ErroreUtente("il profilo conserva non modifica le immagini: togli --modalita, "
+                           "--modalita-pagina e --senza-ritaglio")
+    if args.profilo == "fedele" and (args.modalita not in ("auto", "colore")
+                                     or any(v != "colore" for v in forzate.values())):
+        raise ErroreUtente("il profilo fedele è sempre a colori: togli --modalita o usa il profilo deposito")
+    grezze = [] if conserva else leggi_pagine(file, m)
     fuori = sorted(n for n in forzate if not 1 <= n <= len(grezze))
     if fuori:
         raise ErroreUtente(f"--modalita-pagina indica pagine che non esistono (le pagine sono {len(grezze)})")
     elaborate: list[PaginaElaborata] = []
+    numeri_file = [g.numero_file for g in grezze]
     for numero, g in enumerate(grezze, start=1):
         forzata = forzate.get(numero) or (None if args.modalita == "auto" else args.modalita)
         if args.profilo == "atto-della-parte-penale" and forzata not in (None, "bn"):
             raise ErroreUtente("il profilo atto-della-parte-penale è sempre in bianco e nero: "
                                "togli --modalita o --modalita-pagina, oppure usa il profilo deposito")
-        elaborate.append(elabora_pagina(g, profilo, m, forzata))
+        elaborate.append(elabora_pagina(g, profilo, m, forzata, ritaglio=not args.senza_ritaglio))
         print(f"pagina {numero}/{len(grezze)} elaborata", file=sys.stderr, flush=True)
 
     with tempfile.TemporaryDirectory(prefix="ottimizza-") as tmp:
         provvisorio = Path(tmp) / "senza-ocr.pdf"
-        assembla_pdf(elaborate, provvisorio, m)
+        if conserva:
+            elaborate, numeri_file = assembla_conservativo(file, provvisorio, m)
+        else:
+            assembla_pdf(elaborate, provvisorio, m)
         ocr_fatto, avviso_ocr = False, ""
         if not args.senza_ocr:
             # Nessun --oversample: nella prova del 13/12/2026 non ha migliorato in modo
@@ -1183,12 +1322,12 @@ def esegui(argv=None) -> int:
         "requisiti_rispettati": requisiti_ok,
         "requisiti_non_rispettati": violazioni,
         "pagine": [{
-            "numero": i, "file": e_g.numero_file, "modalita": e.modalita, "dpi": e.dpi,
+            "numero": i, "file": numero_file, "modalita": e.modalita, "dpi": e.dpi,
             "pixel": [e.larghezza_px, e.altezza_px], "formato": e.formato,
             "prospettiva": e.prospettiva, "inclinazione_gradi": e.inclinazione_gradi,
             "byte_immagine": len(e.dati), "caratteri_riconosciuti": caratteri[i - 1] if i - 1 < len(caratteri) else 0,
             "avvisi": e.avvisi,
-        } for i, (e, e_g) in enumerate(zip(elaborate, grezze), start=1)],
+        } for i, (e, numero_file) in enumerate(zip(elaborate, numeri_file), start=1)],
         "avvisi": avvisi_generali,
     }
     with open(rapporto_path, "x", encoding="utf-8") as f:
@@ -1199,7 +1338,10 @@ def esegui(argv=None) -> int:
     riduzione = (1 - peso_uscita / peso_ingresso) * 100 if peso_ingresso else 0
     print(f"Fatto: {len(file)} file, {len(elaborate)} pagine.")
     print(f"Peso: {_mb(peso_ingresso)} -> {_mb(peso_uscita)} ({riduzione:+.0f}% di riduzione)".replace("+", ""))
-    print(f"Pagine: {conteggio['bn']} bianco e nero, {conteggio['grigio']} grigio, {conteggio['colore']} colore.")
+    if conserva:
+        print("Pagine: immagini originali, senza ritagli né ritocchi (profilo conserva).")
+    else:
+        print(f"Pagine: {conteggio['bn']} bianco e nero, {conteggio['grigio']} grigio, {conteggio['colore']} colore.")
     print("Testo ricercabile (OCR): " + ("sì" if ocr_fatto else "no"))
     for i, e in enumerate(elaborate, start=1):
         avvisi_pagina = [a for a in e.avvisi if a != "dimensione reale stimata come A4"]

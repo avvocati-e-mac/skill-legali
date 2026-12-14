@@ -32,6 +32,14 @@ Stato al 13 dicembre 2026, branch `feat/ottimizza-scansioni`. Non ancora unito a
 - **Super-risoluzione con IA**: esclusa, vedi `RICERCA-upscaling.md`. Anche `--oversample` è stato tolto, perché peggiorava l'OCR.
 - **Contrasto nelle ombre profonde**: provato e annullato, perché peggiorava tutte le misure. È un limite dichiarato.
 
+- **Seconda revisione di Astra (14/12/2026, `REDTEAM-astra-2.md`).**
+  - **Profilo `conserva`:** nessun ritaglio né ritocco; JPEG, PNG e TIFF ordinari entrano nel PDF identici, quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina. In prova i JPEG di DocUNet sono identici byte per byte dentro il PDF, anche dopo l'OCR.
+  - **`--senza-ritaglio`:** tiene la foto intera.
+  - **Firme e timbri sottili:** il colore si cerca con un filtro che non cancella più i tratti sottili. Si cerca anche sulla pagina prima della correzione della luce, ma solo se il foglio è stato ritagliato.
+    - Effetto: una sigla blu di 2 pixel in una scansione prima finiva in bianco e nero, ora resta a colori.
+    - Controllo su 176 foto reali (DocUNet di taratura, StaVer, Jung, SROIE): cambia una sola foto, una rivista a colori passata da grigio a colore (+0,1 MB).
+    - Un primo tentativo con cornice dell'1% anche sulle foto ne mandava a colori 13, per le strisce di tavolo rimaste lungo il ritaglio: scartato.
+
 ## Limiti noti
 
 - Scrittura a mano in ombre molto scure: può sbiadire. In quel caso usare il profilo `fedele`.

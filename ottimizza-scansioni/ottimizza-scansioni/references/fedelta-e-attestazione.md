@@ -11,7 +11,7 @@ Apri questa guida quando si parla di conformità della copia, di documenti conte
 
 ## Quando non usare il profilo `deposito`
 
-Se sono in discussione i colori, la carta, le cancellature, le correzioni o l'ordine dei tratti (inchiostri, sovrapposizioni), usa `--profilo fedele` (solo geometria, a colori, nessuna correzione della luce) oppure consegna la scansione originale.
+Se sono in discussione i colori, la carta, le cancellature, le correzioni o l'ordine dei tratti (inchiostri, sovrapposizioni), usa `--profilo conserva`: niente ritagli né ritocchi, JPEG, PNG e TIFF ordinari entrano nel PDF identici e si aggiunge solo il testo ricercabile; quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina. Le conversioni sono senza perdita, salvo le immagini a 16 bit e quelle CMYK da convertire, che diventano RGB a 8 bit. Il profilo `fedele` invece raddrizza e ricomprime l'immagine, quindi non è una copia identica.
 
 ## L'attestazione di conformità è dell'avvocato
 
@@ -28,7 +28,7 @@ Prima di attestare, guarda ogni pagina. L'anteprima «prima | dopo» è ridotta:
 - [ ] ogni cifra e ogni data è leggibile;
 - [ ] nessuna ombra residua copre il testo.
 
-Se una pagina è venuta male: `--modalita-pagina N:colore`, `--profilo fedele`, oppure rifai la foto.
+Se una pagina è venuta male: `--modalita-pagina N:colore`, `--senza-ritaglio` se il ritaglio ha tagliato il foglio, oppure `--profilo conserva`.
 
 ## Cosa conservare
 

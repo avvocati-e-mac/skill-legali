@@ -69,7 +69,8 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    - per quale deposito (`civile`, `penale`, `amministrativo`, `amministrativo-pec`,
      `tributario` o nessuno);
    - se colori e aspetto sono materia di discussione: in quel caso usa il profilo
-     `fedele`.
+     `conserva` (nessun ritaglio né ritocco: JPEG, PNG e TIFF ordinari
+     entrano nel PDF identici, si aggiunge solo l'OCR; quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina; il file pesa di più).
    Se il PDF è nativo o firmato digitalmente, spiega che non va rielaborato e fermati.
 2. **Controlla gli strumenti** con `scripts/check_environment.py`, che è in sola
    lettura. Se mancano componenti, apri [references/installazione.md](references/installazione.md):
@@ -93,7 +94,8 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    alla foto originale. Ricorda che la conformità della
    copia la attesta l'avvocato dopo aver guardato ogni pagina: timbri, firme,
    cifre, margini. Se una pagina è venuta male, rielabora con `--modalita-pagina N:colore`
-   o `--profilo fedele`. Spesso la foto non si può rifare: se compare «bordi non
+   o `--profilo conserva`. Se il ritaglio ha tagliato una parte del foglio, rilancia
+   con `--senza-ritaglio`. Spesso la foto non si può rifare: se compare «bordi non
    trovati» e la foto contiene anche il tavolo, fai eseguire all'utente
    `'<PY>' '<SKILL>/scripts/angoli.py' 'foto.jpg'`. Si apre una finestra sul suo
    computer: trascina i 4 angoli sul foglio e preme Invio. Poi rilancia
@@ -125,7 +127,9 @@ Windows (PowerShell):
 |---|---|
 | `--uscita file.pdf` | nome del PDF da creare (predefinito: `<primo file>.ottimizzato.pdf`); non sovrascrive mai |
 | `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio 200 dpi, colore 250 dpi |
-| `--profilo fedele` | solo geometria, sempre a colori, 300 dpi, nessuna correzione della luce |
+| `--profilo conserva` | nessun ritaglio né ritocco: JPEG, PNG e TIFF ordinari entrano nel PDF identici; quando non è possibile (foto specchiate, trasparenze, TIFF a più pagine, HEIC, WebP, 16 bit, dati del file anomali) l'immagine viene convertita e il rapporto lo segnala pagina per pagina; solo OCR; più pesante |
+| `--profilo fedele` | ritaglio e raddrizzamento, sempre a colori, 300 dpi, nessuna correzione della luce; l'immagine viene comunque ricampionata e ricompressa |
+| `--senza-ritaglio` | tiene la foto intera: utile se il ritaglio automatico taglia una parte del foglio o se nella foto ci sono più fogli |
 | `--profilo atto-della-parte-penale` | bianco e nero 200 dpi: nel penale, atti formati personalmente dalle parti e depositati come atto principale (art. 15, lett. g, specifiche DGSIA 2024) |
 | `--rito ...` | controlla i limiti di peso e divide il PDF se necessario |
 | `--modalita bn\|grigio\|colore` | forza la modalità per tutte le pagine |
