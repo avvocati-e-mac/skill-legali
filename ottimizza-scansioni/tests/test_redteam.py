@@ -543,7 +543,7 @@ class TestRedTeam2(unittest.TestCase):
             self.assertNotIn("--modalita", riga)   # in automatico è già bianco e nero
             codice, out, _ = _esegui([str(misto), "--analizza"])
             self.assertEqual(codice, 0, out)
-            self.assertIn("Bordi del foglio trovati: 1 su 3", out)
+            self.assertIn("Bordi del foglio trovati (pagine senza angoli a mano): 1 su 3", out)
             self.assertNotIn("--cerca-bordi", out.split("Opzioni consigliate:")[1])
             codice, out, _ = _esegui([str(firmato), "--analizza"])
             self.assertEqual(codice, 3, out)
@@ -638,6 +638,16 @@ class TestRedTeam2(unittest.TestCase):
             self.assertEqual(codice, 0, out)
             r = json.loads(u.with_suffix(".rapporto.json").read_text(encoding="utf-8"))
             self.assertEqual([p["prospettiva"] for p in r["pagine"]], ["non richiesta", "manuale"])
+            codice, out, _ = _esegui([str(pdf), "--analizza"])   # prova reale: li ignorava nel messaggio
+            self.assertEqual(codice, 0, out)
+            self.assertIn("Angoli indicati a mano: 1 su 2", out)
+            self.assertIn("(pagine senza angoli a mano): 0 su 1", out)
+            # Angoli non validi (punti coincidenti): l'analisi non deve promettere di usarli
+            A.salva_angoli_pdf(pdf, {2: ([[5, 5], [5, 5], [6, 6], [5, 6]], w, h)})
+            codice, out, _ = _esegui([str(pdf), "--analizza"])
+            self.assertNotIn("Angoli indicati a mano", out)
+            self.assertIn("(pagine senza angoli a mano): 1 su 2", out)
+            A.salva_angoli_pdf(pdf, {2: (vere, w, h)})
             # PDF cambiato: gli angoli non valgono più e il programma lo dice
             with open(pdf, "ab") as f:
                 f.write(b"\n% modificato\n")

@@ -1403,9 +1403,13 @@ def analizza(file: list[Path], m) -> dict:
     totale = conta_pagine(file, m)
     campione = _campione(totale)
     profilo = PROFILI["deposito"]
-    provati = bordi = 0
+    provati = bordi = manuali = 0
     for g in itera_pagine(file, m, set(campione)):
-        if g.origine == "pdf":
+        h_, w_ = g.bgr.shape[:2]
+        if g.angoli_manuali is not None and \
+                problema_angoli(g.angoli_manuali, w_, h_, m["numpy"], m["cv2"]) is None:
+            manuali += 1   # gli angoli indicati a mano valgono comunque, anche senza --cerca-bordi
+        elif g.origine == "pdf":
             provati += 1
             if elabora_pagina(replace(g, origine="pdf-foto"), profilo, m, "bn").prospettiva == "corretta":
                 bordi += 1
@@ -1437,6 +1441,7 @@ def analizza(file: list[Path], m) -> dict:
         consigli += ["--modalita", "bn"]
     return {"pagine": totale, "provate": len(campione), "stime": stime, "scelte_auto": scelte_auto,
             "da_guardare": da_guardare, "pdf_provati": provati, "pdf_con_bordi": bordi,
+            "con_angoli_a_mano": manuali,
             "peso_originale": sum(f.stat().st_size for f in file), "consigli": consigli}
 
 
@@ -1449,8 +1454,11 @@ def stampa_analisi(a: dict) -> None:
           f"{conteggio['grigio']} grigio, {conteggio['colore']} colore.")
     print(f"Peso stimato: automatico {_mb(s['auto'])}; bianco e nero {_mb(s['bn'])}; "
           f"grigio {_mb(s['grigio'])}; colore {_mb(s['colore'])}.")
+    if a["con_angoli_a_mano"]:
+        print(f"Angoli indicati a mano: {a['con_angoli_a_mano']} su {a['provate']} pagine provate; "
+              "verranno usati anche nell'ottimizzazione.")
     if a["pdf_provati"]:
-        print(f"Bordi del foglio trovati: {a['pdf_con_bordi']} su {a['pdf_provati']} pagine provate"
+        print(f"Bordi del foglio trovati (pagine senza angoli a mano): {a['pdf_con_bordi']} su {a['pdf_provati']} pagine provate"
               + (": il PDF sembra contenere foto." if "--cerca-bordi" in a["consigli"]
                  else ". Se il foglio è storto o esce dalla foto, indica gli angoli a mano."))
     if "--modalita" in a["consigli"]:
