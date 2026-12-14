@@ -139,7 +139,10 @@ def salva_angoli(foto: Path, punti, larghezza: int, altezza: int) -> None:
 
 
 def _proposta(rgb):
-    """Angoli iniziali: quelli trovati dal programma, altrimenti un riquadro interno."""
+    """Angoli iniziali: quelli trovati dal programma, altrimenti la foto intera.
+
+    Prova reale: con un riquadro rientrato del 10%, Invio senza spostare i cerchi tagliava
+    titoli ed etichette ai margini. La foto intera, accettata così com'è, non taglia nulla."""
     h, w = rgb.shape[:2]
     try:
         import ottimizza  # noqa: PLC0415
@@ -152,8 +155,7 @@ def _proposta(rgb):
             return [[float(x), float(y)] for x, y in t["angoli"]]
     except Exception:  # noqa: BLE001
         pass
-    mx, my = 0.1 * w, 0.1 * h
-    return [[mx, my], [w - mx, my], [w - mx, h - my], [mx, h - my]]
+    return [[0.0, 0.0], [float(w), 0.0], [float(w), float(h)], [0.0, float(h)]]
 
 
 def scegli(foto: Path):

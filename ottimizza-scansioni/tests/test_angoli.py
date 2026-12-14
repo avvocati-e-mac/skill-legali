@@ -105,6 +105,14 @@ class TestAngoliManuali(unittest.TestCase):
             self.assertEqual(pag["prospettiva"], "manuale", pag["avvisi"])
             self.assertEqual(pag["modalita"], "bn")
 
+    def test_proposta_senza_foglio_trovato_non_taglia(self):
+        """Prova reale: Invio senza spostare i cerchi tagliava il 10% per lato.
+        Se il foglio non si trova, la proposta è la foto intera ed è accettata."""
+        rgb = np.full((1600, 1200, 3), 255, np.uint8)
+        q = angoli._proposta(rgb)
+        self.assertEqual(q, [[0.0, 0.0], [1200.0, 0.0], [1200.0, 1600.0], [0.0, 1600.0]])
+        self.assertIsNone(ottimizza.problema_angoli(q, 1200, 1600, np, cv2))
+
     def test_file_senza_impronta_o_malformato_non_usato(self):
         for contenuto in ({"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]]},
                           {"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]], "foto": "errata"}):

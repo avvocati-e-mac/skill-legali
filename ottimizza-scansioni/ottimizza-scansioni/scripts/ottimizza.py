@@ -1381,7 +1381,7 @@ def _analizza_argomenti(argv):
                         "corregge la prospettiva e ritaglia, come per le foto")
     p.add_argument("--senza-ocr", action="store_true", help="non aggiunge il testo ricercabile")
     p.add_argument("--analizza", action="store_true",
-                   help="non crea file: prova alcune pagine e consiglia le opzioni, con il peso stimato")
+                   help="non crea file: prova tutte le pagine e consiglia le opzioni, con il peso stimato")
     p.add_argument("--limite-mb", type=float, help="limite per file personalizzato, in MB")
     p.add_argument("--rapporto", help="file JSON del rapporto (predefinito: accanto al PDF)")
     p.add_argument("--anteprima", action="store_true",
@@ -1389,21 +1389,31 @@ def _analizza_argomenti(argv):
     return p.parse_args(argv)
 
 
-def _campione(totale: int, massimo: int = 3) -> list[int]:
-    """Pagine da provare (da 1): prima, centrale e ultima."""
-    return sorted({1, (totale + 1) // 2, totale})[:massimo] if totale else []
+def _campione(totale: int) -> list[int]:
+    """Pagine da provare (da 1): tutte. Un campione lasciava fuori proprio le pagine a rischio
+    (prova reale: testo sotto un'ombra sparito in bianco e nero in una pagina non provata)."""
+    return list(range(1, totale + 1))
 
 
 def analizza(file: list[Path], m) -> dict:
-    """Pre-scansione: elabora alcune pagine in tutte le modalità, senza scrivere nulla.
+    """Pre-scansione: elabora tutte le pagine in tutte le modalità, senza scrivere nulla.
 
-    Due passate sulle sole pagine campione: prima si decide se i PDF contengono foto
+    Due passate su tutte le pagine, una alla volta: prima si decide se i PDF contengono foto
     (bordi trovati nella maggioranza), poi si stimano i pesi con quella stessa scelta,
     così le stime corrispondono alle opzioni consigliate. Peso senza OCR, profilo deposito."""
     totale = conta_pagine(file, m)
     campione = _campione(totale)
     profilo = PROFILI["deposito"]
     provati = bordi = manuali = 0
+    # Avanzamento a unità di lavoro: 1 per pagina nella prima passata, 4 nella seconda
+    # (una elaborazione per modalità). La finestra ne ricava il tempo rimanente.
+    unita, fatte = 5 * totale, 0
+
+    def avanza(n: int) -> None:
+        nonlocal fatte
+        fatte += n
+        print(f"analisi {fatte}/{unita}", file=sys.stderr, flush=True)
+
     for g in itera_pagine(file, m, set(campione)):
         h_, w_ = g.bgr.shape[:2]
         if g.angoli_manuali is not None and \
@@ -1414,6 +1424,7 @@ def analizza(file: list[Path], m) -> dict:
             if elabora_pagina(replace(g, origine="pdf-foto"), profilo, m, "bn").prospettiva == "corretta":
                 bordi += 1
         del g
+        avanza(1)
     cerca = provati > 0 and bordi * 2 > provati
     pesi = {"auto": 0, "bn": 0, "grigio": 0, "colore": 0}
     scelte_auto: list[str] = []
@@ -1436,12 +1447,12 @@ def analizza(file: list[Path], m) -> dict:
             pesi[modalita] += len(auto.dati) if modalita == auto.modalita else \
                 len(elabora_pagina(g, profilo, m, modalita).dati)
         del g, auto
-    fattore = totale / max(1, len(campione))
-    stime = {k: int(v * fattore) for k, v in pesi.items()}
+        avanza(4)
+    stime = dict(pesi)   # tutte le pagine provate: pesi misurati, non proiettati
     consigli: list[str] = ["--cerca-bordi"] if cerca else []
     if stime["bn"] * 3 <= stime["auto"]:
         consigli += ["--modalita", "bn"]
-        # Le pagine del campione con colore o tratti grigi restano in grigio: il bianco e
+        # Le pagine con colore o tratti grigi restano in grigio: il bianco e
         # nero può cancellare i tratti deboli (prova reale: testo sotto un'ombra sparito).
         for n in pagine_prudenti:
             consigli += ["--modalita-pagina", f"{n}:grigio"]
@@ -1452,19 +1463,19 @@ def analizza(file: list[Path], m) -> dict:
 
 
 def stampa_analisi(a: dict) -> None:
-    print(f"Analisi: {a['pagine']} pagine, provate {a['provate']} (nessun file creato).")
+    print(f"Analisi: {a['pagine']} pagine, tutte provate (nessun file creato).")
     print(f"Peso dell'originale: {_mb(a['peso_originale'])}.")
     s = a["stime"]
     conteggio = {k: a["scelte_auto"].count(k) for k in ("bn", "grigio", "colore")}
-    print(f"Scelta automatica sulle pagine provate: {conteggio['bn']} bianco e nero, "
+    print(f"Scelta automatica: {conteggio['bn']} bianco e nero, "
           f"{conteggio['grigio']} grigio, {conteggio['colore']} colore.")
     print(f"Peso stimato: automatico {_mb(s['auto'])}; bianco e nero {_mb(s['bn'])}; "
           f"grigio {_mb(s['grigio'])}; colore {_mb(s['colore'])}.")
     if a["con_angoli_a_mano"]:
-        print(f"Angoli indicati a mano: {a['con_angoli_a_mano']} su {a['provate']} pagine provate; "
+        print(f"Angoli indicati a mano: {a['con_angoli_a_mano']} su {a['provate']} pagine; "
               "verranno usati anche nell'ottimizzazione.")
     if a["pdf_provati"]:
-        print(f"Bordi del foglio trovati (pagine senza angoli a mano): {a['pdf_con_bordi']} su {a['pdf_provati']} pagine provate"
+        print(f"Bordi del foglio trovati (pagine senza angoli a mano): {a['pdf_con_bordi']} su {a['pdf_provati']} pagine"
               + (": il PDF sembra contenere foto." if "--cerca-bordi" in a["consigli"]
                  else ". Se il foglio è storto o esce dalla foto, indica gli angoli a mano."))
     if "--modalita" in a["consigli"]:
@@ -1473,7 +1484,7 @@ def stampa_analisi(a: dict) -> None:
         if a["da_guardare"]:
             print("Consiglio queste pagine in grigio, perché in bianco e nero i tratti deboli possono "
                   "sparire (se conta il colore, sceglile a colori): " + ", ".join(a["da_guardare"])
-                  + ". Le pagine non provate vanno guardate nell'anteprima.")
+                  + ".")
     print("Opzioni consigliate: " + (" ".join(a["consigli"]) if a["consigli"] else "nessuna (va bene così)"))
     print("Le stime valgono per il profilo deposito, senza il testo ricercabile, che aggiunge poco.")
 

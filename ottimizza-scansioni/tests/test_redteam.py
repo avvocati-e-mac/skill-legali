@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -508,8 +509,7 @@ class TestRedTeam2(unittest.TestCase):
         sys.path.insert(0, str(QUI))
         import make_fixture as F
         self.assertEqual(ottimizza._campione(1), [1])
-        self.assertEqual(ottimizza._campione(2), [1, 2])
-        self.assertEqual(ottimizza._campione(9), [1, 5, 9])
+        self.assertEqual(ottimizza._campione(9), list(range(1, 10)))   # tutte, non un campione
 
         def stato(cartella):
             return {str(p.relative_to(cartella)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -589,7 +589,7 @@ class TestRedTeam2(unittest.TestCase):
             self.assertIn("--modalita-pagina 1:grigio", riga)
             self.assertIn("Consiglio queste pagine in grigio", out)
 
-    def test_analizza_decodifica_solo_le_pagine_campione(self):
+    def test_analizza_prova_tutte_le_pagine(self):
         import img2pdf
         from unittest import mock
         with tempfile.TemporaryDirectory() as t:
@@ -604,7 +604,15 @@ class TestRedTeam2(unittest.TestCase):
                 pagine = list(ottimizza.itera_pagine([pdf], m, {1, 5, 9}))
             self.assertEqual(len(pagine), 3)
             self.assertEqual(len(rese), 3)   # le altre 6 pagine non vengono nemmeno decodificate
-            self.assertEqual(ottimizza.analizza([pdf], m)["provate"], 3)
+            rese.clear()
+            with mock.patch.object(m["pypdfium2"].PdfPage, "render",
+                                   lambda self, *a, **k: (rese.append(1), originale(self, *a, **k))[1]):
+                self.assertEqual(ottimizza.analizza([pdf], m)["provate"], 9)
+            self.assertEqual(len(rese), 18)   # due passate, ciascuna su tutte le 9 pagine
+            codice, out, err = _esegui([str(pdf), "--analizza"])
+            passi = re.findall(r"analisi (\d+)/(\d+)", err)
+            self.assertEqual(passi[-1], ("45", "45"), err)   # avanzamento per il conto alla rovescia
+            self.assertNotIn("analisi 1/", out)
 
     def test_avvisi_uguali_raggruppati(self):
         self.assertEqual(ottimizza._elenco_pagine([1, 2, 3, 5, 7, 8]), "1–3, 5, 7–8")
@@ -845,6 +853,14 @@ class TestFinestra(unittest.TestCase):
         self.assertIn("in grigio le pagine 1", msg)
         self.assertNotIn("6", msg)
         self.assertEqual(app.consigli_senza_pagine_a_colori({}, "6"), {})
+
+    def test_conto_alla_rovescia_dell_analisi(self):
+        import app
+        self.assertEqual(app.tempo_rimanente(20.0, 5, 30), 100.0)
+        self.assertEqual(app.tempo_rimanente(5.0, 30, 30), 0.0)
+        self.assertEqual(app.testo_rimanente(0.4), "quasi finito…")
+        self.assertEqual(app.testo_rimanente(42), "circa 42 s rimanenti")
+        self.assertEqual(app.testo_rimanente(125), "circa 2 min 05 s rimanenti")
 
     def test_scelte_dopo_l_analisi(self):
         import app

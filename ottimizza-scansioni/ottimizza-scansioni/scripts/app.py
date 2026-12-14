@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 QUI = Path(__file__).resolve().parent
@@ -109,6 +110,20 @@ def consigli_senza_pagine_a_colori(c: dict, testo_colore: str) -> dict:
     """Le pagine che l'utente ha già scelto a colori restano a colori: non si consigliano in grigio."""
     gia = set(pagine_da_testo_o_vuoto(testo_colore))
     return {**c, "grigio": [n for n in c.get("grigio", []) if n not in gia]} if c else c
+
+
+def tempo_rimanente(trascorso: float, fatte: int, tutte: int) -> float:
+    """Secondi stimati alla fine, dal ritmo tenuto finora."""
+    return max(0.0, trascorso / max(1, fatte) * (tutte - fatte))
+
+
+def testo_rimanente(secondi: float) -> str:
+    s = int(round(secondi))
+    if s <= 0:
+        return "quasi finito…"
+    if s < 60:
+        return f"circa {s} s rimanenti"
+    return f"circa {s // 60} min {s % 60:02d} s rimanenti"
 
 
 def consigli_da_riepilogo(testo: str) -> dict:
@@ -326,6 +341,7 @@ def avvia() -> int:
                 v = righe.get_nowait()
                 if isinstance(v, tuple):
                     codice = v[1]
+                    conto[0] = None
                     barra.stop()
                     barra.configure(mode="determinate", value=100 if codice == 0 else 0)
                     pulsante.configure(state="normal", text="Ottimizza")
@@ -354,6 +370,14 @@ def avvia() -> int:
                         apri.configure(state="normal")
                     return
                 testo_lavoro.append(v)
+                passo = re.match(r"analisi (\d+)/(\d+)$", v.strip())
+                if passo:   # conto alla rovescia: non va nel riepilogo
+                    testo_lavoro.pop()
+                    fatte, tutte = int(passo.group(1)), int(passo.group(2))
+                    barra.stop()
+                    barra.configure(mode="determinate", value=100 * fatte / max(1, tutte))
+                    conto[0] = time.monotonic() + tempo_rimanente(time.monotonic() - conto[1], fatte, tutte)
+                    continue
                 scrivi(v)
                 fine_pagine = re.match(r"pagina (\d+)/(\d+) elaborata", v)
                 if fine_pagine and fine_pagine.group(1) == fine_pagine.group(2):
@@ -362,6 +386,15 @@ def avvia() -> int:
         except queue.Empty:
             pass
         finestra.after(150, controlla_coda)
+
+    conto: list = [None, 0.0]   # [fine stimata, inizio]: conto alla rovescia dell'analisi
+
+    def scandisci():
+        if conto[0] is not None:
+            stato.configure(text="Analisi in corso: " + testo_rimanente(conto[0] - time.monotonic()))
+        finestra.after(1000, scandisci)
+
+    finestra.after(1000, scandisci)
 
     def ottimizza(solo_analisi: bool = False):
         if not scelti:
@@ -394,10 +427,11 @@ def avvia() -> int:
         analizza.configure(state="disabled")
         angoli.configure(state="disabled")
         apri.configure(state="disabled")
-        stato.configure(text="Analisi in corso: prova alcune pagine, circa un minuto…" if solo_analisi
+        stato.configure(text="Analisi in corso: prova tutte le pagine, può richiedere qualche minuto…" if solo_analisi
                         else "Elaborazione in corso: può richiedere qualche minuto…")
         barra.configure(mode="indeterminate", value=0)
         barra.start(12)
+        conto[0], conto[1] = None, time.monotonic()
         primo = Path(scelti[0])
         apri.configure(command=lambda: apri_cartella(primo if primo.is_dir() else primo.parent))
         threading.Thread(target=lavora, args=(argv,), daemon=True).start()

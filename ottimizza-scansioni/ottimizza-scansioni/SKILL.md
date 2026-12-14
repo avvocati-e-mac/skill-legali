@@ -78,9 +78,9 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    Senza Tesseract si può procedere lo stesso: il PDF sarà pulito e leggero, ma
    non ricercabile.
 3. **Analisi preliminare** (consigliata): esegui o fai eseguire lo stesso comando con
-   `--analizza`. Non crea file: prova fino a 3 pagine e stampa il peso stimato in
+   `--analizza`. Non crea file: prova tutte le pagine e stampa il peso stimato in
    automatico, bianco e nero, grigio e colore e la riga «Opzioni consigliate»; quando
-   consiglia il bianco e nero, consiglia in grigio le pagine del campione con colore o
+   consiglia il bianco e nero, consiglia in grigio le pagine con colore o
    tratti grigi (`--modalita-pagina N:grigio`), perché in bianco e nero i tratti deboli
    possono sparire. Le stime riguardano il profilo deposito, senza testo ricercabile: proponi solo
    opzioni compatibili con il profilo scelto e lascia decidere l'utente, ricordando di
@@ -150,7 +150,7 @@ Windows (PowerShell):
 | `--modalita-pagina 3:colore` | forza la modalità di una pagina (ripetibile) |
 | `--senza-ocr` | niente testo ricercabile |
 | `--anteprima` | crea e apre il confronto «prima \| dopo» per l'utente |
-| `--analizza` | non crea file: prova alcune pagine, stima il peso per modalità e consiglia le opzioni |
+| `--analizza` | non crea file: prova tutte le pagine, stima il peso per modalità e consiglia le opzioni |
 
 Codici d'uscita: 0 riuscito; 2 ingresso non valido; 3 PDF rifiutato (firmato o
 nativo); 4 file d'uscita già esistente; 5 componenti mancanti; 1 errore interno.
