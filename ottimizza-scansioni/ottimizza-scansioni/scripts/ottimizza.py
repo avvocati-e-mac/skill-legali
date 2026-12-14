@@ -33,11 +33,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 VERSIONE = "1.0.0"
+# Scritto nei metadati (Creator) di ogni PDF prodotto: così, rilanciando su una
+# cartella, i risultati precedenti si riconoscono qualunque nome abbiano.
+MARCA = "ottimizza-scansioni"
 
 ESTENSIONI_IMMAGINE = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp", ".heic", ".heif"}
 MM_PER_POLLICE = 25.4
 LATO_CORTO_A4_MM = 210.0
-LATO_LUNGO_A4_MM = 297.0
 
 # Profili di elaborazione. I valori sono spiegati in references/profili-e-parametri.md.
 PROFILI = {
@@ -68,9 +70,11 @@ RITI = {
     "civile": {"per_file": 60, "totale": 60,
                "nota": "il limite di 60 MB vale per l'intero deposito (atto, allegati e attestazioni)"},
     "penale": {"per_file": 60, "totale": 600, "nota": "60 MB per file, 600 MB per deposito"},
-    "amministrativo": {"per_file": 300, "totale": 300, "nota": "Formweb: 300 MB per file e per deposito, massimo 50 file"},
+    "amministrativo": {"per_file": 300, "totale": 300, "max_file": 50,
+                       "nota": "Formweb: 300 MB per file e per deposito, massimo 50 file"},
     "amministrativo-pec": {"per_file": 10, "totale": 30, "nota": "PEC: valori prudenziali 10 MB per file e 30 MB per messaggio"},
-    "tributario": {"per_file": 50, "totale": 100, "nota": "50 MB per file, 100 MB per invio, massimo 50 file"},
+    "tributario": {"per_file": 50, "totale": 100, "max_file": 50,
+                   "nota": "50 MB per file, 100 MB per invio, massimo 50 file"},
 }
 
 MB = 1_000_000
@@ -115,6 +119,33 @@ def _ordine_naturale(p: Path):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", p.name)]
 
 
+def e_un_risultato(p: Path) -> bool:
+    """PDF prodotto da questa skill (marca nei metadati): non va rielaborato."""
+    if p.suffix.lower() != ".pdf":
+        return False
+    try:
+        import pikepdf  # noqa: PLC0415
+        with pikepdf.open(p) as pdf:
+            return str(pdf.docinfo.get("/Creator", "")).startswith(MARCA)
+    except Exception:  # noqa: BLE001  un PDF illeggibile verrà segnalato dopo, alla lettura
+        return False
+
+
+def marca_pdf(pdf) -> None:
+    pdf.docinfo["/Creator"] = f"{MARCA} {VERSIONE}"
+
+
+def uscita_libera(primo: Path) -> Path:
+    """<foto>.ottimizzato.pdf, oppure -2, -3...: un rilancio non trova il nome già occupato."""
+    for n in range(1, 1000):
+        nome = primo.stem + (".ottimizzato.pdf" if n == 1 else f".ottimizzato-{n}.pdf")
+        candidato = primo.with_name(nome)
+        if not any(os.path.lexists(x) for x in (candidato, candidato.with_suffix(".rapporto.json"),
+                                                 candidato.with_suffix(".log"))):
+            return candidato
+    raise ErroreUtente("troppe versioni del risultato nella cartella: indica --uscita", 4)
+
+
 def raccogli_ingressi(percorsi: list[str]) -> list[Path]:
     """Espande le cartelle (ordine naturale dei nomi) e controlla le estensioni."""
     file: list[Path] = []
@@ -123,14 +154,14 @@ def raccogli_ingressi(percorsi: list[str]) -> list[Path]:
         if p.is_dir():
             trovati = sorted((q for q in p.iterdir()
                               if q.is_file() and q.suffix.lower() in ESTENSIONI_IMMAGINE | {".pdf"}
-                              and ".ottimizzato" not in q.name),
+                              and not e_un_risultato(q)),
                              key=_ordine_naturale)
             if not trovati:
                 raise ErroreUtente("la cartella indicata non contiene immagini o PDF")
             file.extend(trovati)
         elif p.is_file():
             if p.suffix.lower() not in ESTENSIONI_IMMAGINE | {".pdf"}:
-                raise ErroreUtente(f"formato non supportato ({p.suffix or 'senza estensione'})")
+                raise ErroreUtente("un file indicato ha un formato non supportato (servono immagini o PDF)")
             file.append(p)
         else:
             raise ErroreUtente("un percorso indicato non esiste")
@@ -154,6 +185,7 @@ class PaginaGrezza:
     origine: str           # "foto" | "scansione" | "pdf"
     numero_file: int
     angoli_manuali: list | None = None   # indicati dall'avvocato con angoli.py
+    avviso_angoli: str | None = None     # file degli angoli presente ma non utilizzabile
 
 
 def _in_rgb(img, Image, np):
@@ -174,18 +206,31 @@ def _in_rgb(img, Image, np):
     return img.convert("RGB")
 
 
-def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
-    Image, ImageOps = m["PIL"].Image, __import__("PIL.ImageOps", fromlist=["ImageOps"])
-    np, cv2 = m["numpy"], m["cv2"]
+def _registra_heic(p: Path) -> None:
     if p.suffix.lower() in {".heic", ".heif"}:
         try:
-            import pillow_heif  # type: ignore
+            import pillow_heif  # type: ignore  # noqa: PLC0415
             pillow_heif.register_heif_opener()
         except ImportError:
             raise ErroreUtente(
                 "le foto HEIC dell'iPhone non sono leggibili senza un componente aggiuntivo: "
                 "esportale in JPG (su Mac: sips -s format jpeg) o imposta la fotocamera su "
                 "'Più compatibile'")
+
+
+def prima_pagina_rgb(p: Path):
+    """Prima pagina di un'immagine, preparata come nella pipeline (EXIF, HEIC, trasparenza)."""
+    from PIL import Image, ImageOps  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    _registra_heic(p)
+    with Image.open(p) as im:
+        return _in_rgb(ImageOps.exif_transpose(im.copy()), Image, np)
+
+
+def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
+    Image, ImageOps = m["PIL"].Image, __import__("PIL.ImageOps", fromlist=["ImageOps"])
+    np, cv2 = m["numpy"], m["cv2"]
+    _registra_heic(p)
     pagine = []
     with Image.open(p) as im:
         indice = 0
@@ -197,11 +242,12 @@ def _leggi_immagine(p: Path, n: int, m) -> list[PaginaGrezza]:
             # 271 = Make: le foto dei telefoni lo hanno, le scansioni di solito no
             origine = "foto" if exif and (271 in exif or 272 in exif) else "scansione"
             rgb = np.array(_in_rgb(fotogramma, Image, np))
-            manuali = None
+            manuali, avviso = None, None
             if indice == 0:
                 from angoli import leggi_angoli  # noqa: PLC0415
-                manuali = leggi_angoli(p)
-            pagine.append(PaginaGrezza(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), dpi_val, origine, n, manuali))
+                manuali, avviso = leggi_angoli(p, rgb.shape[1], rgb.shape[0])
+            pagine.append(PaginaGrezza(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), dpi_val, origine, n,
+                                       manuali, avviso))
             indice += 1
             try:
                 im.seek(indice)
@@ -280,10 +326,32 @@ def leggi_pagine(file: list[Path], m) -> list[PaginaGrezza]:
 def _ordina_angoli(pts, np):
     """Ordina 4 punti come alto-sinistra, alto-destra, basso-destra, basso-sinistra."""
     pts = np.asarray(pts, dtype=np.float32).reshape(4, 2)
-    s = pts.sum(axis=1)
-    d = np.diff(pts, axis=1).ravel()
-    return np.array([pts[np.argmin(s)], pts[np.argmin(d)], pts[np.argmax(s)], pts[np.argmax(d)]],
-                    dtype=np.float32)
+    # Giro intorno al baricentro (senso orario sullo schermo), poi si parte dal punto
+    # più in alto a sinistra: nessun punto può essere scelto due volte.
+    c = pts.mean(axis=0)
+    giro = pts[np.argsort(np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0]))]
+    inizio = int(np.argmin(giro.sum(axis=1)))
+    return np.roll(giro, -inizio, axis=0).astype(np.float32)
+
+
+def problema_angoli(q, w: int, h: int, np, cv2) -> str | None:
+    """Controlla 4 angoli indicati a mano: None se vanno bene, altrimenti il motivo."""
+    q = np.asarray(q, dtype=np.float64).reshape(4, 2)
+    if not np.all(np.isfinite(q)):
+        return "valori non numerici"
+    margine = 0.02 * max(w, h)
+    if q[:, 0].min() < -margine or q[:, 1].min() < -margine \
+            or q[:, 0].max() > w + margine or q[:, 1].max() > h + margine:
+        return "angoli fuori dalla foto"
+    o = _ordina_angoli(q, np).astype(np.float32)
+    lati = [float(np.linalg.norm(o[i] - o[(i + 1) % 4])) for i in range(4)]
+    if min(lati) < 0.05 * min(w, h):
+        return "angoli troppo vicini fra loro"
+    if not cv2.isContourConvex(o.reshape(-1, 1, 2)):
+        return "il foglio indicato non è un quadrilatero convesso"
+    if cv2.contourArea(o) < 0.02 * w * h:
+        return "il foglio indicato è troppo piccolo"
+    return None
 
 
 def _angoli_interni(q, np):
@@ -369,13 +437,32 @@ def contrasto_bordi(grigio, q, np) -> int:
 _RILEVATORE = None
 
 
+def docaligner_pronto() -> bool:
+    """DocAligner è installato e ha già modello e carattere sul disco?
+
+    Senza questo controllo il primo uso scaricherebbe i file da internet durante
+    l'elaborazione di una pratica: il download si fa solo all'installazione, con consenso."""
+    import importlib.util  # noqa: PLC0415
+    try:
+        da = importlib.util.find_spec("docaligner")
+        cb = importlib.util.find_spec("capybara")
+    except (ImportError, ValueError):
+        return False
+    if not da or not cb or not da.origin or not cb.origin:
+        return False
+    modello = Path(da.origin).parent / "heatmap_reg" / "ckpt" / "fastvit_sa24_h_e_bifpn_256_fp32.onnx"
+    carattere = Path(cb.origin).parent / "vision" / "visualization" / "NotoSansMonoCJKtc-VF.ttf"
+    return modello.is_file() and carattere.is_file()
+
+
 def trova_pagina_docaligner(bgr, m) -> dict | None:
     """Angoli del foglio con il modello DocAligner (DocsaidLab, Apache-2.0), se installato.
 
-    Restituisce None se il pacchetto non c'è. Il modello lavora in locale; scarica i pesi
-    una sola volta. Il quadrilatero è accettato solo se plausibile."""
+    Restituisce None se il pacchetto o i suoi file non ci sono: non scarica mai nulla. Il quadrilatero è accettato solo se plausibile."""
     global _RILEVATORE
     np, cv2 = m["numpy"], m["cv2"]
+    if not docaligner_pronto():
+        return None
     try:
         if _RILEVATORE is None:
             from docaligner import DocAligner  # noqa: PLC0415
@@ -648,10 +735,11 @@ class PaginaElaborata:
     dpi: int
     larghezza_px: int
     altezza_px: int
-    prospettiva: str        # "corretta" | "non trovata" | "non richiesta"
+    prospettiva: str        # "corretta" | "manuale" | "non trovata" | "non richiesta"
     inclinazione_gradi: float
     altezza_caratteri_px: float | None   # nella foto d'origine, in pixel
     avvisi: list[str] = field(default_factory=list)
+    violazione: str | None = None        # requisito del deposito non rispettato
 
 
 def _dpi_stimati(pagina: PaginaGrezza, larghezza_px: float, altezza_px: float, avvisi: list[str]) -> float:
@@ -685,11 +773,20 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
 
     # 1. Prospettiva (solo per le foto; le scansioni sono già piane)
     stato_prospettiva = "non richiesta"
+    violazione = None
     M = np.eye(3, dtype=np.float64)
     larghezza, altezza = float(w), float(h)
     trovata = None
-    if pagina.angoli_manuali is not None:
-        trovata = {"trovata": True, "angoli": _ordina_angoli(np.array(pagina.angoli_manuali, dtype=np.float32), np)}
+    manuali = pagina.angoli_manuali
+    if manuali is not None:
+        problema = problema_angoli(manuali, w, h, np, cv2)
+        if problema:
+            avvisi.append(f"angoli indicati a mano non usati ({problema}): rifalli con angoli.py")
+            manuali = None
+    if pagina.avviso_angoli:
+        avvisi.append(pagina.avviso_angoli)
+    if manuali is not None:
+        trovata = {"trovata": True, "angoli": _ordina_angoli(np.array(manuali, dtype=np.float32), np)}
     elif pagina.origine == "foto" or pagina.dpi_dichiarati is None:
         # Prima il metodo geometrico, preciso quando i bordi sono netti; poi il modello.
         trovata = trova_pagina(bgr, m)
@@ -703,7 +800,7 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
             dest = np.array([[0, 0], [larghezza - 1, 0], [larghezza - 1, altezza - 1], [0, altezza - 1]],
                             dtype=np.float32)
             M = cv2.getPerspectiveTransform(q.astype(np.float32), dest).astype(np.float64)
-            stato_prospettiva = "manuale" if pagina.angoli_manuali is not None else "corretta"
+            stato_prospettiva = "manuale" if manuali is not None else "corretta"
         else:
             stato_prospettiva = "non trovata"
             avvisi.append("bordi del foglio non trovati con sicurezza: nessun ritaglio. Se la foto "
@@ -728,7 +825,7 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
         scala = 3.0
         dpi = int(round(dpi_origine * 3.0))
         if profilo["modalita_fissa"] == "bn" and dpi < 200:
-            avvisi.append(f"risoluzione sotto i 200 dpi richiesti per gli atti della parte nel penale ({dpi} dpi)")
+            violazione = f"{dpi} dpi, sotto i 200 richiesti per gli atti della parte nel penale"
 
     # 4. Una sola ricampionatura: prospettiva + rotazione + scala composte
     lw, lh = larghezza * scala, altezza * scala
@@ -777,7 +874,7 @@ def elabora_pagina(pagina: PaginaGrezza, profilo: dict, m, modalita_forzata: str
     # che limita davvero la leggibilità e l'OCR.
     altezza_origine = altezza / scala if altezza else None
     return PaginaElaborata(buffer.getvalue(), formato, modalita, dpi, rw, rh, stato_prospettiva,
-                           round(angolo, 2), altezza_origine, avvisi)
+                           round(angolo, 2), altezza_origine, avvisi, violazione)
 
 
 # ---------------------------------------------------------------------------
@@ -827,7 +924,7 @@ def ocrmypdf_disponibile() -> bool:
         return False
 
 
-def applica_ocr(ingresso: Path, uscita: Path, oversample: int | None) -> tuple[bool, str]:
+def applica_ocr(ingresso: Path, uscita: Path) -> tuple[bool, str]:
     """Aggiunge il livello di testo invisibile con OCRmyPDF; l'immagine visibile non cambia."""
     tesseract = trova_tesseract()
     if not tesseract:
@@ -843,8 +940,6 @@ def applica_ocr(ingresso: Path, uscita: Path, oversample: int | None) -> tuple[b
         avviso = "lingua italiana di Tesseract assente: OCR in inglese, meno accurato"
     comando = [sys.executable, "-m", "ocrmypdf", "--language", lingua, "--rotate-pages",
                "--output-type", "pdf", "--optimize", "1", "--quiet"]
-    if oversample:
-        comando += ["--oversample", str(oversample)]
     comando += [str(ingresso), str(uscita)]
     ambiente = dict(os.environ)
     ambiente["PATH"] = str(Path(tesseract).parent) + os.pathsep + ambiente.get("PATH", "")
@@ -879,6 +974,7 @@ def suddividi(pdf: Path, limite_byte: int, m) -> list[Path]:
             nuovo = pikepdf.new()
             for i in indici:
                 nuovo.pages.append(sorgente.pages[i])
+            marca_pdf(nuovo)   # come nel salvataggio vero: stessa dimensione
             b = io.BytesIO()
             nuovo.save(b)
             return b.tell()
@@ -890,8 +986,6 @@ def suddividi(pdf: Path, limite_byte: int, m) -> list[Path]:
                 corrente = [i]
             else:
                 corrente.append(i)
-            if len(corrente) == 1 and misura(corrente) > limite_byte:
-                raise ErroreUtente("una singola pagina supera il limite: riduci la qualità o la risoluzione", 2)
         if corrente:
             parti.append(corrente)
         percorsi = []
@@ -903,6 +997,7 @@ def suddividi(pdf: Path, limite_byte: int, m) -> list[Path]:
             nuovo = pikepdf.new()
             for i in indici:
                 nuovo.pages.append(sorgente.pages[i])
+            marca_pdf(nuovo)
             nuovo.save(destinazione)
             percorsi.append(destinazione)
     return percorsi
@@ -967,7 +1062,9 @@ def esegui(argv=None) -> int:
     args = _analizza_argomenti(argv)
     m = _importa_dipendenze()
     file = raccogli_ingressi(args.ingressi)
-    uscita = Path(args.uscita) if args.uscita else file[0].with_name(file[0].stem + ".ottimizzato.pdf")
+    uscita = Path(args.uscita) if args.uscita else uscita_libera(file[0])
+    if args.limite_mb is not None and not (math.isfinite(args.limite_mb) and args.limite_mb > 0):
+        raise ErroreUtente("--limite-mb deve essere un numero maggiore di zero")
     if uscita.suffix.lower() != ".pdf":
         raise ErroreUtente("il file d'uscita deve avere estensione .pdf")
     if os.path.lexists(uscita):
@@ -1020,10 +1117,13 @@ def esegui(argv=None) -> int:
             # Nessun --oversample: nella prova del 13/12/2026 non ha migliorato in modo
             # costante l'OCR del testo piccolo e ha aumentato i codici letti male.
             con_ocr = Path(tmp) / "con-ocr.pdf"
-            ocr_fatto, avviso_ocr = applica_ocr(provvisorio, con_ocr, None)
+            ocr_fatto, avviso_ocr = applica_ocr(provvisorio, con_ocr)
             if ocr_fatto:
                 provvisorio = con_ocr
-        shutil.copyfile(provvisorio, uscita)
+        with m["pikepdf"].open(provvisorio) as finale:
+            marca_pdf(finale)
+            finale.save(Path(tmp) / "marcato.pdf")
+        shutil.copyfile(Path(tmp) / "marcato.pdf", uscita)
 
     peso_uscita = uscita.stat().st_size
     caratteri = caratteri_per_pagina(uscita, m) if ocr_fatto else [0] * len(elaborate)
@@ -1031,6 +1131,7 @@ def esegui(argv=None) -> int:
     limite = args.limite_mb or rito["per_file"]
     parti: list[Path] = []
     avvisi_generali: list[str] = []
+    violazioni: list[str] = []   # requisiti del deposito non rispettati
     if avviso_ocr:
         avvisi_generali.append(avviso_ocr)
     if peso_uscita > peso_ingresso:
@@ -1039,10 +1140,32 @@ def esegui(argv=None) -> int:
     if limite and peso_uscita > limite * MB:
         parti = suddividi(uscita, int(limite * MB), m)
         avvisi_generali.append(f"il PDF supera il limite di {limite:g} MB: diviso in {len(parti)} parti")
+    # Ogni file da depositare va controllato col limite scelto e con quello del rito.
+    limiti = [x for x in (limite, rito["per_file"]) if x]
+    for q in parti or [uscita]:
+        for x in limiti:
+            if q.stat().st_size > x * MB:
+                violazioni.append(f"un file pesa {_mb(q.stat().st_size)}, oltre il limite di {x:g} MB per file")
+                break
+    if rito.get("max_file") and len(parti) > rito["max_file"]:
+        violazioni.append(f"{len(parti)} parti, oltre il massimo di {rito['max_file']} file per deposito")
+    peso_deposito = sum(q.stat().st_size for q in parti) if parti else peso_uscita
+    if rito["totale"] and peso_deposito > rito["totale"] * MB:
+        violazioni.append(f"{_mb(peso_deposito)} in tutto, oltre il limite complessivo di {rito['totale']} MB")
     if rito["totale"]:
-        quota = peso_uscita / (rito["totale"] * MB) * 100
+        quota = peso_deposito / (rito["totale"] * MB) * 100
         avvisi_generali.append(f"occupa il {quota:.1f}% del limite complessivo del deposito ({rito['nota']})"
                                .replace(".", ",", 1))
+
+    # Avvisi per pagina calcolati una volta sola: uguali nel rapporto e sul terminale.
+    for i, e in enumerate(elaborate, start=1):
+        if ocr_fatto and caratteri[i - 1] < 20:
+            e.avvisi.append("poco o nessun testo riconosciuto")
+        if e.altezza_caratteri_px and e.altezza_caratteri_px < 14:
+            e.avvisi.append("caratteri molto piccoli: il testo ricercabile può contenere errori")
+    violazioni += [f"pagina {i}: {e.violazione}" for i, e in enumerate(elaborate, start=1) if e.violazione]
+    avvisi_generali += [f"REQUISITO NON RISPETTATO: {v}" for v in violazioni]
+    requisiti_ok = not violazioni
 
     impronte_dopo = {str(i): sha256_file(f) for i, f in enumerate(file, start=1)}
     if impronte_dopo != impronte_prima:   # non dovrebbe mai accadere
@@ -1057,6 +1180,8 @@ def esegui(argv=None) -> int:
         "uscita": {"sha256": sha256_file(uscita), "peso_byte": peso_uscita,
                    "parti": [{"sha256": sha256_file(p), "peso_byte": p.stat().st_size} for p in parti]},
         "ocr": ocr_fatto,
+        "requisiti_rispettati": requisiti_ok,
+        "requisiti_non_rispettati": violazioni,
         "pagine": [{
             "numero": i, "file": e_g.numero_file, "modalita": e.modalita, "dpi": e.dpi,
             "pixel": [e.larghezza_px, e.altezza_px], "formato": e.formato,
@@ -1077,18 +1202,15 @@ def esegui(argv=None) -> int:
     print(f"Pagine: {conteggio['bn']} bianco e nero, {conteggio['grigio']} grigio, {conteggio['colore']} colore.")
     print("Testo ricercabile (OCR): " + ("sì" if ocr_fatto else "no"))
     for i, e in enumerate(elaborate, start=1):
-        avvisi_pagina = list(e.avvisi)
-        if ocr_fatto and caratteri[i - 1] < 20:
-            avvisi_pagina.append("poco o nessun testo riconosciuto")
-        if e.altezza_caratteri_px and e.altezza_caratteri_px < 14:
-            avvisi_pagina.append("caratteri molto piccoli: il testo ricercabile può contenere errori")
-        avvisi_pagina = [a for a in avvisi_pagina if a != "dimensione reale stimata come A4"]
+        avvisi_pagina = [a for a in e.avvisi if a != "dimensione reale stimata come A4"]
         if avvisi_pagina:
             print(f"Avviso pagina {i}: " + "; ".join(avvisi_pagina))
     for a in avvisi_generali:
         print("Avviso: " + a)
     if parti:
         print(f"Creati {len(parti)} file in parti, accanto al PDF completo.")
+    if not requisiti_ok:
+        print("ATTENZIONE: il risultato non rispetta un requisito del deposito (vedi avvisi sopra).")
     print("Originali invariati (impronte SHA-256 controllate). Rapporto dettagliato salvato accanto al PDF.")
     print("Prima di depositare, confronta a vista ogni pagina con l'originale.")
 

@@ -81,16 +81,25 @@ Se non sai in quale ambiente sei, usa la modalità «comando all'utente».
    - peso prima e dopo, pagine per modalità, OCR sì/no;
    - avvisi per pagina: «bordi non trovati», «risoluzione molto bassa»,
      «poco testo riconosciuto»;
-   - per i limiti del rito, ricorda che il limite vale per l'intero deposito.
+   - per i limiti del rito, ricorda che il limite vale per l'intero deposito;
+   - se compare «ATTENZIONE: il risultato non rispetta un requisito del deposito»,
+     dillo chiaramente: il PDF esiste, ma così non va depositato.
+   Se l'utente rilancia sugli stessi file, il nuovo risultato si chiama
+   `.ottimizzato-2.pdf`, `-3` e così via: i precedenti non vengono toccati.
 5. **Controllo a vista**: proponi `--anteprima`, che apre sul computer
-   dell'utente il confronto «prima | dopo». Ricorda che la conformità della
+   dell'utente il confronto «prima | dopo». L'anteprima è ridotta: serve a
+   controllare numero, ordine, orientamento e ritaglio delle pagine. Cifre,
+   virgole, timbri e firme si controllano ingrandendo il PDF finale accanto
+   alla foto originale. Ricorda che la conformità della
    copia la attesta l'avvocato dopo aver guardato ogni pagina: timbri, firme,
    cifre, margini. Se una pagina è venuta male, rielabora con `--modalita-pagina N:colore`
    o `--profilo fedele`. Spesso la foto non si può rifare: se compare «bordi non
    trovati» e la foto contiene anche il tavolo, fai eseguire all'utente
    `'<PY>' '<SKILL>/scripts/angoli.py' 'foto.jpg'`. Si apre una finestra sul suo
    computer: trascina i 4 angoli sul foglio e preme Invio. Poi rilancia
-   `ottimizza.py`, che usa da solo gli angoli salvati. La finestra la guarda
+   `ottimizza.py`, che usa da solo gli angoli salvati. Gli angoli valgono
+   solo per quella foto: se la foto cambia, o se gli angoli non formano un
+   foglio plausibile, il programma li ignora e lo dice. La finestra la guarda
    l'utente, mai l'assistente.
 
 ## Comandi
@@ -115,7 +124,7 @@ Windows (PowerShell):
 | Opzione | Effetto |
 |---|---|
 | `--uscita file.pdf` | nome del PDF da creare (predefinito: `<primo file>.ottimizzato.pdf`); non sovrascrive mai |
-| `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio e colore 200 dpi |
+| `--profilo deposito` | predefinito: colore automatico, bianco e nero 300 dpi, grigio 200 dpi, colore 250 dpi |
 | `--profilo fedele` | solo geometria, sempre a colori, 300 dpi, nessuna correzione della luce |
 | `--profilo atto-della-parte-penale` | bianco e nero 200 dpi: nel penale, atti formati personalmente dalle parti e depositati come atto principale (art. 15, lett. g, specifiche DGSIA 2024) |
 | `--rito ...` | controlla i limiti di peso e divide il PDF se necessario |

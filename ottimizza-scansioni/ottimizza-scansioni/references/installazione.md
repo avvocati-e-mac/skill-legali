@@ -66,13 +66,16 @@ Senza DocAligner la skill funziona lo stesso. Il foglio viene però trovato solo
 
 Prima di installarlo, nel messaggio di consenso spiega anche:
 - **Peso**: circa 450 MB in più nell'ambiente.
-- **Download al primo uso**: il modello (circa 83 MB, da Google Drive, scaricato dal pacchetto) e un carattere tipografico di circa 34 MB. Sono le uniche connessioni. **Le immagini non escono dal computer**: il modello lavora in locale.
+- **Download subito dopo l'installazione**: il modello (circa 83 MB, da Google Drive) e un carattere tipografico di circa 34 MB, con il secondo comando qui sotto. Sono le uniche connessioni. **Le immagini non escono dal computer**: il modello lavora in locale. Finché questi file mancano, `ottimizza.py` non usa DocAligner e non scarica nulla durante il lavoro su una pratica.
 - **Licenza**: Apache-2.0 (DocsaidLab).
 - **Windows**: non ancora provato.
 
 ```sh
 uv pip install --python '<DIR>' docaligner-docsaid
+'<PY>' -c "from docaligner import DocAligner; DocAligner(model_type='heatmap', model_cfg='fastvit_sa24')"
 ```
+
+Il secondo comando scarica modello e carattere. Poi `check_environment.py` deve indicare DocAligner come presente, senza la nota «modello non ancora scaricato».
 
 Per annullare: `uv pip uninstall --python '<DIR>' docaligner-docsaid` oppure cancella l'ambiente.
 

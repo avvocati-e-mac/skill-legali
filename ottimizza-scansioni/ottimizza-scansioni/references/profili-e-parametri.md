@@ -20,7 +20,7 @@ Per ogni pagina lo script misura i pixel colorati:
 - **Grigio** se ci sono tratti grigi isolati (per esempio una matita). Nel dubbio si sceglie il grigio.
 - **Bianco e nero** in tutti gli altri casi.
 
-Il testo molto piccolo (caratteri sotto circa 16 pixel) tende a restare in grigio di proposito, perché la conversione in bianco e nero lo rovinerebbe.
+La dimensione dei caratteri non entra nella scelta. Se i caratteri sono molto piccoli (sotto circa 14 pixel nella foto) il programma lo segnala: in quel caso conviene controllare la pagina e, se il bianco e nero la rovina, forzare `--modalita-pagina N:grigio`.
 
 Le soglie sono nel codice (`SOGLIE_CLASSIFICA` in `scripts/ottimizza.py`). Sono state tarate su pagine sintetiche e poi controllate su altre pagine sintetiche nuove. **Le foto vere possono comportarsi in modo diverso**: il controllo con `--anteprima` è indispensabile.
 
@@ -28,7 +28,7 @@ Per forzare la scelta: `--modalita bn|grigio|colore` (tutte le pagine) oppure `-
 
 ## Cosa fa all'immagine
 
-- **Ombre e luce irregolare**: l'immagine è divisa per lo sfondo stimato, solo sulla luminosità. I colori non vengono toccati e la tinta della carta è neutralizzata. Il profilo `fedele` salta questo passaggio.
+- **Ombre e luce irregolare**: l'immagine è divisa per lo sfondo stimato, soprattutto sulla luminosità. Anche i colori cambiano un poco: la tinta della carta (giallina, azzurrina) viene portata al bianco, e lo stesso spostamento si applica a timbri e firme. Il profilo `fedele` salta questo passaggio.
 - **Prospettiva e ritaglio**: solo se i bordi del foglio sono trovati con sicurezza. Prima si prova il metodo geometrico (OpenCV), poi, se installato, il modello DocAligner, accettato solo se almeno 2 lati separano la carta dallo sfondo. Altrimenti niente ritaglio e un avviso («bordi non trovati»): l'utente può indicare gli angoli con `scripts/angoli.py`, che li salva in `<foto>.angoli.json` accanto alla foto, e `ottimizza.py` li usa (nel rapporto: `"prospettiva": "manuale"`).
 - **Raddrizzamento fine**: applicato solo se la metà sinistra e quella destra della pagina danno lo stesso angolo (±1°). Con il testo fotografato di sbieco le righe non sono parallele e la rotazione peggiorerebbe la pagina.
 - **Inclinazione**: la pagina viene raddrizzata.

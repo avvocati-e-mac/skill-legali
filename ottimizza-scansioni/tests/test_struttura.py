@@ -114,6 +114,7 @@ class TestMisure(unittest.TestCase):
     def test_token_esatti(self):
         self.assertEqual(M.token_esatti("euro 6.868,08\n del 18/03/2026", ["euro 6.868,08", "18/03/2026", "xx"]),
                          [True, True, False])
+        self.assertEqual(M.token_esatti("ruolo 912345 del 2026", ["1234", "912345"]), [False, True])
 
     def test_ciede2000_dati_di_sharma(self):
         de = M.delta_e00(np.array([50.0, 2.6772, -79.7751]), np.array([50.0, 0.0, -82.7485]))

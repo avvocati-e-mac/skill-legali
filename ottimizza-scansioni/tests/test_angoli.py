@@ -47,8 +47,7 @@ class TestAngoliManuali(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             foto = self._foto(Path(t))
             # Ordine volutamente mescolato: il programma li riordina.
-            angoli.file_angoli(foto).write_text(json.dumps(
-                {"angoli": [[900, 1100], [300, 250], [300, 1100], [900, 250]]}), encoding="utf-8")
+            angoli.salva_angoli(foto, [[900, 1100], [300, 250], [300, 1100], [900, 250]], 1200, 1600)
             prima = foto.read_bytes()
             pag = self._esegui(foto)["pagine"][0]
             self.assertEqual(pag["prospettiva"], "manuale")
@@ -60,7 +59,57 @@ class TestAngoliManuali(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             foto = self._foto(Path(t))
             angoli.file_angoli(foto).write_text("{non valido", encoding="utf-8")
-            self.assertIsNone(angoli.leggi_angoli(foto))
+            punti, avviso = angoli.leggi_angoli(foto)
+            self.assertIsNone(punti)
+            self.assertIn("illeggibile", avviso)
+            pag = self._esegui(foto)["pagine"][0]
+            self.assertNotEqual(pag["prospettiva"], "manuale")
+
+    def test_angoli_degeneri_rifiutati(self):
+        """Punti coincidenti, fuori dalla foto, NaN o non convessi: non si usano, con avviso."""
+        casi = {
+            "coincidenti": [[300, 250], [300, 250], [900, 1100], [300, 1100]],
+            "fuori": [[300, 250], [90000, 250], [900, 1100], [300, 1100]],
+            "nan": [[300, 250], [float("nan"), 250], [900, 1100], [300, 1100]],
+            "piccolo": [[300, 250], [320, 250], [320, 270], [300, 270]],
+        }
+        for nome, punti in casi.items():
+            with self.subTest(nome), tempfile.TemporaryDirectory() as t:
+                foto = self._foto(Path(t))
+                angoli.salva_angoli(foto, punti, 1200, 1600)
+                pag = self._esegui(foto)["pagine"][0]
+                self.assertNotEqual(pag["prospettiva"], "manuale")
+                self.assertTrue(any("angoli indicati a mano non usati" in a for a in pag["avvisi"]))
+
+    def test_file_senza_impronta_o_malformato_non_usato(self):
+        for contenuto in ({"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]]},
+                          {"angoli": [[300, 250], [900, 250], [900, 1100], [300, 1100]], "foto": "errata"}):
+            with self.subTest(contenuto), tempfile.TemporaryDirectory() as t:
+                foto = self._foto(Path(t))
+                angoli.file_angoli(foto).write_text(json.dumps(contenuto), encoding="utf-8")
+                punti, avviso = angoli.leggi_angoli(foto)
+                self.assertIsNone(punti)
+                self.assertIn("impronta", avviso)
+                self.assertNotEqual(self._esegui(foto)["pagine"][0]["prospettiva"], "manuale")
+
+    def test_ordinamento_senza_doppioni(self):
+        """Quadrato ruotato di 45 gradi: prima l'ordinamento poteva scegliere due volte un punto."""
+        rombo = np.array([[500, 100], [900, 500], [500, 900], [100, 500]], np.float32)
+        for giro in range(4):
+            o = ottimizza._ordina_angoli(np.roll(rombo, giro, axis=0), np)
+            self.assertEqual(len({tuple(x) for x in o.tolist()}), 4)
+
+    def test_angoli_di_altra_foto_non_usati(self):
+        with tempfile.TemporaryDirectory() as t:
+            foto = self._foto(Path(t))
+            img = np.asarray(Image.open(foto))
+            angoli.salva_angoli(foto, [[300, 250], [900, 250], [900, 1100], [300, 1100]],
+                                img.shape[1], img.shape[0])
+            self.assertIsNotNone(angoli.leggi_angoli(foto)[0])
+            Image.fromarray(img[::-1].copy()).save(foto, quality=92)   # foto sostituita
+            punti, avviso = angoli.leggi_angoli(foto)
+            self.assertIsNone(punti)
+            self.assertIn("versione diversa", avviso)
             pag = self._esegui(foto)["pagine"][0]
             self.assertNotEqual(pag["prospettiva"], "manuale")
 

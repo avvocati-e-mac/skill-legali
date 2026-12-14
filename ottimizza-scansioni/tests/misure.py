@@ -71,8 +71,10 @@ def cer(ocr: str, vero: str) -> float:
 
 def token_esatti(testo: str, token: list[str]) -> list[bool]:
     """Per ogni token critico: compare identico nel testo (spazi normalizzati)?"""
+    # A confini di parola: «1234» non deve risultare presente dentro «912345».
     t = _normalizza(testo or "")
-    return [_normalizza(x) in t for x in token]
+    return [re.search(r"(?<![\w])" + re.escape(_normalizza(x)) + r"(?![\w])", t) is not None
+            for x in token]
 
 
 # ---------------------------------------------------------------- SSIM

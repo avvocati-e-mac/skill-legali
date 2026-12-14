@@ -60,13 +60,19 @@ def controlla() -> dict:
         "programmi": {},
     }
     for modulo, pacchetto, scopo in INDISPENSABILI:
-        presente = importlib.util.find_spec(modulo) is not None
+        presente = _importabile(modulo)
         risultato["indispensabili"][pacchetto] = {"presente": presente, "versione": _versione(pacchetto),
                                                   "serve_per": scopo}
     for modulo, pacchetto, scopo in FACOLTATIVI:
-        presente = importlib.util.find_spec(modulo) is not None
+        # DocAligner non si importa qui: l'import scaricherebbe file da internet.
+        presente = (importlib.util.find_spec(modulo) is not None if modulo == "docaligner"
+                    else _importabile(modulo))
         risultato["facoltativi"][pacchetto] = {"presente": presente, "versione": _versione(pacchetto),
                                                "serve_per": scopo}
+    da = risultato["facoltativi"].get("docaligner-docsaid")
+    if da and da["presente"]:
+        from ottimizza import docaligner_pronto  # noqa: PLC0415
+        da["file_del_modello_presenti"] = docaligner_pronto()
     # Pillow deve saper scrivere TIFF CCITT G4 (libtiff), usato per il bianco e nero
     if risultato["indispensabili"]["Pillow"]["presente"]:
         try:
@@ -98,10 +104,20 @@ def controlla() -> dict:
     if risultato.get("pillow_libtiff") is False:
         mancanti.append("Pillow con libtiff")
     risultato["mancanti_indispensabili"] = mancanti
+    risultato["ocr_in_italiano"] = risultato["programmi"]["tesseract"]["lingua_italiana"]
     risultato["ocr_possibile"] = (risultato["facoltativi"]["ocrmypdf"]["presente"]
                                   and risultato["programmi"]["tesseract"]["presente"]
                                   and risultato["python_adatto_ocr"])
     return risultato
+
+
+def _importabile(modulo: str) -> bool:
+    """Prova davvero a importare: un pacchetto presente ma rotto (es. DLL mancante) è assente."""
+    try:
+        importlib.import_module(modulo)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _stampa(r: dict) -> None:
@@ -117,6 +133,8 @@ def _stampa(r: dict) -> None:
     print("Facoltativi:")
     for nome, v in r["facoltativi"].items():
         print(f"  - {nome}: {stato(v['presente'])} ({v['serve_per']})")
+        if v.get("file_del_modello_presenti") is False:
+            print("    ma il modello non è ancora scaricato: non verrà usato (vedi installazione.md)")
     t = r["programmi"]["tesseract"]
     print(f"  - Tesseract: {stato(t['presente'])}"
           + (f", lingua italiana {stato(t['lingua_italiana'])}" if t["presente"] else ""))
@@ -126,6 +144,8 @@ def _stampa(r: dict) -> None:
     print(f"uv: {stato(r['uv'])}")
     if r["mancanti_indispensabili"]:
         print("Esito: mancano componenti indispensabili -> vedi references/installazione.md")
+    elif r["ocr_possibile"] and not r["ocr_in_italiano"]:
+        print("Esito: pronto, ma l'OCR lavora solo in inglese: manca la lingua italiana di Tesseract.")
     elif r["ocr_possibile"]:
         print("Esito: tutto pronto, anche l'OCR.")
     else:

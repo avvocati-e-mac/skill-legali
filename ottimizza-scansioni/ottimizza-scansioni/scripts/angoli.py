@@ -14,8 +14,11 @@ dei numeri. Tutto resta sul computer.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -23,17 +26,52 @@ def file_angoli(foto: Path) -> Path:
     return foto.with_name(foto.name + ".angoli.json")
 
 
-def leggi_angoli(foto: Path):
-    """Angoli salvati per questa foto (alto-sx, alto-dx, basso-dx, basso-sx), oppure None."""
+def _impronta(foto: Path) -> str:
+    h = hashlib.sha256()
+    with open(foto, "rb") as f:
+        for blocco in iter(lambda: f.read(1 << 20), b""):
+            h.update(blocco)
+    return h.hexdigest()
+
+
+def leggi_angoli(foto: Path, larghezza: int | None = None, altezza: int | None = None):
+    """(angoli, avviso). Angoli salvati per questa foto, oppure None con il motivo.
+
+    Il file vale solo per la foto con cui è stato creato: impronta e dimensioni devono
+    coincidere. Un file senza impronta non si usa."""
     f = file_angoli(foto)
     if not f.is_file():
-        return None
+        return None, None
+    rifai = "rifalli con angoli.py"
     try:
         dati = json.loads(f.read_text(encoding="utf-8"))
         punti = [[float(x), float(y)] for x, y in dati["angoli"]]
-        return punti if len(punti) == 4 else None
-    except (ValueError, KeyError, TypeError):
-        return None
+        if len(punti) != 4:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, OSError):
+        return None, f"file degli angoli illeggibile: {rifai}"
+    info = dati.get("foto")
+    if not isinstance(info, dict) or not isinstance(info.get("sha256"), str):
+        return None, f"file degli angoli senza l'impronta della foto: {rifai}"
+    if info["sha256"] != _impronta(foto):
+        return None, f"angoli salvati per una versione diversa della foto: {rifai}"
+    if larghezza and (info.get("larghezza"), info.get("altezza")) != (larghezza, altezza):
+        return None, f"angoli salvati per dimensioni diverse della foto: {rifai}"
+    return punti, None
+
+
+def salva_angoli(foto: Path, punti, larghezza: int, altezza: int) -> None:
+    """Scrive in un file temporaneo e poi lo sostituisce: non segue collegamenti simbolici."""
+    dati = {"angoli": punti, "foto": {"sha256": _impronta(foto), "larghezza": larghezza, "altezza": altezza}}
+    fd, tmp = tempfile.mkstemp(dir=foto.parent, prefix=".angoli-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(dati, out, indent=1)
+        os.replace(tmp, file_angoli(foto))
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def _proposta(rgb):
@@ -57,10 +95,10 @@ def _proposta(rgb):
 def scegli(foto: Path):
     import tkinter as tk  # noqa: PLC0415
     import numpy as np  # noqa: PLC0415
-    from PIL import Image, ImageOps, ImageTk  # noqa: PLC0415
+    from PIL import ImageTk  # noqa: PLC0415
+    import ottimizza  # noqa: PLC0415
 
-    with Image.open(foto) as im:
-        img = ImageOps.exif_transpose(im).convert("RGB")
+    img = ottimizza.prima_pagina_rgb(foto)
     w, h = img.size
     radice = tk.Tk()
     radice.title("Angoli del foglio - Invio salva, Esc salta")
@@ -106,7 +144,7 @@ def scegli(foto: Path):
     radice.mainloop()
     if not esito["salva"]:
         return None
-    return [[x / s, y / s] for x, y in punti]
+    return [[x / s, y / s] for x, y in punti], w, h
 
 
 def main(argv=None) -> int:
@@ -125,11 +163,31 @@ def main(argv=None) -> int:
         if not foto.is_file():
             print(f"file {n}: non trovato")
             continue
-        punti = scegli(foto)
-        if punti is None:
+        # Nessun dettaglio dell'errore a video: potrebbe contenere il percorso della foto.
+        try:
+            scelta = scegli(foto)
+        except Exception:  # noqa: BLE001
+            print(f"file {n}: non leggibile o finestra non disponibile")
+            continue
+        if scelta is None:
             print(f"file {n}: saltato")
             continue
-        file_angoli(foto).write_text(json.dumps({"angoli": punti}, indent=1), encoding="utf-8")
+        punti, w, h = scelta
+        try:
+            import ottimizza  # noqa: PLC0415
+            import cv2  # noqa: PLC0415
+            import numpy as np  # noqa: PLC0415
+            problema = ottimizza.problema_angoli(punti, w, h, np, cv2)
+        except ImportError:
+            problema = None
+        if problema:
+            print(f"file {n}: angoli non salvati ({problema}), riprova")
+            continue
+        try:
+            salva_angoli(foto, punti, w, h)
+        except OSError:
+            print(f"file {n}: impossibile salvare gli angoli nella cartella della foto")
+            continue
         salvate += 1
         print(f"file {n}: angoli salvati")
     print(f"Fatto: angoli salvati per {salvate} foto su {len(argv)}.")
@@ -137,4 +195,9 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("Interrotto.")
+        sys.exit(1)

@@ -68,7 +68,7 @@ def crea_anteprima(ingressi: list[Path], pdf: Path) -> Path:
         destinazione = pdf.with_name(f"{pdf.stem}.anteprima-{n}.pdf")
         n += 1
     with open(destinazione, "xb") as f:
-        f.write(m["img2pdf"].convert(fogli))
+        f.write(m["img2pdf"].convert(fogli, creator="ottimizza-scansioni anteprima"))
     return destinazione
 
 

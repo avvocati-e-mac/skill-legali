@@ -257,7 +257,7 @@ def rettangolo(rng, W, H, frac_altezza, rot_gradi=0.0, spost=(0.0, 0.0), ricentr
                 y += f * h * math.sin(ang)
             pts.append([x, y])
         pts = np.array(pts, np.float32)
-        if spost[1] > 0 and not (spost[1] > 0.02 and False):
+        if spost[1] > 0:
             pts[:, 0] = pts[:, 0].clip(40, W - 40)
             pts[:, 1] = pts[:, 1].clip(40, H - 40)
         if cv2.isContourConvex(pts.reshape(-1, 1, 2)):

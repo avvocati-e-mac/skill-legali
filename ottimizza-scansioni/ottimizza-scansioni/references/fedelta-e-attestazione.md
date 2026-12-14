@@ -19,7 +19,7 @@ La skill non attesta nulla. Per il processo civile telematico le norme di riferi
 
 ## Controllo a vista, pagina per pagina
 
-Prima di attestare, guarda ogni pagina dell'anteprima e controlla:
+Prima di attestare, guarda ogni pagina. L'anteprima «prima | dopo» è ridotta: va bene per numero, ordine, orientamento e margini. Per cifre, virgole, timbri e firme apri il PDF finale e ingrandiscilo accanto alla foto originale. Controlla:
 
 - [ ] il numero di pagine è giusto;
 - [ ] l'ordine è giusto;

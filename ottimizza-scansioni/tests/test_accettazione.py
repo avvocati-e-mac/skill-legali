@@ -483,7 +483,7 @@ class TestAccettazione(Base):
                     dest = TMP / f"g4-{etichetta}.pdf"
                     if dest.exists():
                         dest.unlink()
-                    fatto, avviso = ottimizza.applica_ocr(pre, dest, None)
+                    fatto, avviso = ottimizza.applica_ocr(pre, dest)
                 if not p.ok(fatto, f"{etichetta}: applica_ocr non riuscito ({avviso})"):
                     continue
                 imm = M.immagini_pdf(dest)
@@ -507,7 +507,7 @@ class TestAccettazione(Base):
             pre = TMP / "ocr-prima.pdf"
             dopo = TMP / "ocr-dopo.pdf"
             ottimizza.assembla_pdf([ep], pre, DEP)
-            fatto, avviso = ottimizza.applica_ocr(pre, dopo, None)
+            fatto, avviso = ottimizza.applica_ocr(pre, dopo)
             self.assertTrue(fatto, avviso)
             a, b = M.immagini_pdf(pre), M.immagini_pdf(dopo)
             p.m(modalita=ep.modalita, filtro_prima=a[0][0], filtro_dopo=b[0][0],
@@ -687,9 +687,9 @@ class TestAccettazione(Base):
             chiamate = []
             originale = ottimizza.applica_ocr
 
-            def spia(ingresso, uscita, oversample):
-                chiamate.append(oversample)
-                return originale(ingresso, uscita, oversample)
+            def spia(ingresso, uscita):
+                chiamate.append("chiamata")
+                return originale(ingresso, uscita)
 
             uscita = TMP / "piccolo-cli.pdf"
             buffer = io.StringIO()
@@ -698,7 +698,8 @@ class TestAccettazione(Base):
             stdout = buffer.getvalue()
             p.m(codice=codice, oversample_usati=str(chiamate))
             p.ok(codice == 0, f"codice d'uscita {codice}")
-            p.ok(chiamate == [None], f"oversample passato a ocrmypdf: {chiamate}")
+            p.ok(chiamate == ["chiamata"] and '"--oversample"' not in open(ottimizza.__file__, encoding="utf-8").read(),
+                 f"oversample ancora presente: {chiamate}")
             p.ok("caratteri molto piccoli" in stdout, "manca l'avviso sul testo piccolo")
             # Lanczos: 150 dpi -> x2 -> di nuovo alla scala originale (nessun dettaglio inventato)
             g300 = grigio(verita("testo_piccolo"))
